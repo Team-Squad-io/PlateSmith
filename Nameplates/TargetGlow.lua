@@ -21,7 +21,8 @@ Glow.TEXTURE = "Interface\\GLUES\\Models\\UI_Draenei\\GenericGlow64"
 -- spread away. It never rises outward: a centre below the ring showed the plate's bounds as a darker
 -- rectangle. Drawn with normal blending: an additive light washed out to white on bright ground.
 Glow.HALO_TEXTURE = "Interface\\AddOns\\PlateSmith\\Media\\TargetGlow.png"
-Glow.REACTION = { hostile = { 0.9, 0.16, 0.16 }, neutral = { 1, 0.82, 0 }, friendly = { 0.25, 0.9, 0.35 } }
+Glow.REACTION = { hostile = { 0.9, 0.16, 0.16 }, unfriendly = { 1, 0.5, 0.1 }, neutral = { 1, 0.82, 0 },
+    friendly = { 0.25, 0.9, 0.35 } }
 -- The pulse: from full to PULSE_LOW of the glow's opacity and back, PULSE_SECONDS each way.
 Glow.PULSE_LOW, Glow.PULSE_SECONDS = 0.35, 1.6
 -- How far under the plate's overlay the glow sits: below every part, a Behind custom part (overlay - 1)
@@ -179,7 +180,8 @@ function Glow.Reaction(unit, friendly)
     if unit and type(UnitReaction) == "function" then
         local ok, reaction = pcall(UnitReaction, unit, "player")
         if ok and IsReadable(reaction) and type(reaction) == "number" then
-            if reaction <= 3 then return Glow.REACTION.hostile end
+            if reaction <= 2 then return Glow.REACTION.hostile end
+            if reaction == 3 then return Glow.REACTION.unfriendly end
             if reaction == 4 then return Glow.REACTION.neutral end
             return Glow.REACTION.friendly
         end
@@ -328,8 +330,9 @@ local BODY_ORDER = { "power", "cast", "name" }
 -- than the bar widens it to the name's sides: NameWidth(owner, region) gives its drawn text's width in
 -- its own units, a readable number, or nil (unknown or protected: the bar's width, as without it); that
 -- side's reach from the name's centre is returned too (Place's leftReach, rightReach). Last, the part
--- whose alpha the glow takes (the bar, or a lone name). The plates and Studio's preview both place it
--- through this. glow (Style's; nil: every part): only its parts count. Without the health bar it grows
+-- whose alpha the glow takes (the bar, or a lone name). A name that stops inside its bar (Schema's
+-- TextStop) is not measured. The plates and Studio's preview both place it through this. glow (Style's;
+-- nil: every part): only its parts count. Without the health bar it grows
 -- from the first of BODY_ORDER shown (the name alone: its line, as on a plate without a bar), and from
 -- the health bar when none of them shows. A fixed glow: the bar (or a lone name) it is centred on.
 local NameLine -- (below)
@@ -399,7 +402,8 @@ function Glow.Bounds(layout, parts, barless, TransformsOf, owner, profile, Drawn
     end
     for index = 1, count do waiting[index] = nil end
     local left, right, leftReach, rightReach = body, body, nil, nil
-    local width = nameAt and NameWidth and NameWidth(owner, name)
+    -- A name that stops inside its bar (Schema's TextStop) never runs past it.
+    local width = nameAt and NameWidth and not S.TextStop(layout, "name", profile) and NameWidth(owner, name)
     if type(width) == "number" and width > 0 then
         local reach, box = width * nameAt.scale / 2, boxes[1]
         if nameAt.x - reach < box.x - box.halfWidth then left, leftReach = name, reach end

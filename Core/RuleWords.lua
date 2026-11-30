@@ -96,7 +96,8 @@ RuleWords.WORDS = {
     { "role.tank", "threat", "all", L["You are a tank: Always, Never, or your group role, stance or form (Settings › "
         .. "Modules › Threat)."], "role.tank and threat.losing" },
     { "threat.holding", "threat", "enemies", L["The mob is attacking you (you have its aggro)."], "threat.holding" },
-    { "threat.losing", "threat", "enemies", L["You hold it, but someone else is close to pulling it."], "threat.losing" },
+    { "threat.losing", "threat", "enemies",
+        L["You hold it, but someone else has 80% of your threat or more (close to pulling it)."], "threat.losing" },
     { "threat.pulling", "threat", "enemies", L["You do not hold it, but you are close to pulling it."],
         "role.tank = false and threat.pulling" },
     { "threat.other", "threat", "enemies", L["It is in combat and someone else holds it."], "threat.other" },

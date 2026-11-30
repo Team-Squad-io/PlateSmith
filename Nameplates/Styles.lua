@@ -536,6 +536,26 @@ PS._CreatePlateStyles = function(context)
         end
     end
 
+    -- The part has just painted its own colour (UpdateIdentity's name and bar): while a rule's colour is held, that is the
+    -- colour to go back to, even when it matches the rule's. Otherwise RuleColour took a matching own colour for the
+    -- rule's and put back the one kept before: on a reused plate another unit's (maintainer 2026-11-27: friendly
+    -- players' names green when the plate had been a friendly NPC's, the NPC's green kept under the look's white
+    -- NPC-name rule and put back over the player's white name). A protected own colour cannot be kept, so the held
+    -- rule is forgotten and nothing is put back over it.
+    function Styles.OwnPainted(region)
+        if not region.plateSmithRuleColour then return end
+        local set, readable, cr, cg, cb = ColourAccess(region)
+        if set and readable then
+            local base = region.plateSmithBaseColour or region.plateSmithBaseSpare or {}
+            base[1], base[2], base[3] = cr, cg, cb
+            region.plateSmithBaseColour = base
+        else
+            region.plateSmithRuleColour, region.plateSmithRuleSpare = nil, region.plateSmithRuleColour
+            region.plateSmithBaseColour, region.plateSmithBaseSpare = nil,
+                region.plateSmithBaseColour or region.plateSmithBaseSpare
+        end
+    end
+
     -- A rule's colour picked inside the client (ThreatColours.PickByHolder): r, g, b may be
     -- protected, so they only reach the setter, and the applied colour is marked folded instead of
     -- kept. The colour to go back to is kept as RuleColour keeps it. False when the setter refused.

@@ -76,7 +76,9 @@ PS._CreatePlateValues = function(context)
         end
         local current, maximum, api, power
         if HEALTH_SOURCES[source] then
-            current, maximum, api, power = data.healthValue, data.healthMaxValue, UnitHealthPercent, false
+            -- A dead player's client percent is its ghost's health: from healthValue (0) instead (Readers.DeadPlayer).
+            current, maximum, api, power = data.healthValue, data.healthMaxValue,
+                not data.deadPlayer and UnitHealthPercent or nil, false
         else
             current, maximum, api, power = data.powerValue, data.powerMaxValue, UnitPowerPercent, true
         end
@@ -124,16 +126,19 @@ PS._CreatePlateValues = function(context)
             local raw, hasRaw = ThreatText.SinkRawThreat(info)
             if hasRaw then DisplayValue(region, "%s", raw) else region:Hide() end
         else
-            local value
+            local value, signed
             if source == "threatPercent" then
-                if info.hasOpaquePercent then value = info.percentOpaque else value = info.percent end
+                -- As the profile's threatHoldPercent says (ThreatText.ShownPercent).
+                local _
+                value, _, signed = ThreatText.ShownPercent(info)
             elseif info.hasOpaqueLeadPercent then
                 value = info.leadPercentOpaque
             else
                 value = info.leadPercent
             end
             if IsDisplayNumber(value) then
-                DisplayValue(region, source == "leadPercent" and PS.L["L%.0f%%"] or "%.0f%%", value)
+                DisplayValue(region, source == "leadPercent" and PS.L["L%.0f%%"] or signed and "%+.0f%%" or "%.0f%%",
+                    value)
             else
                 region:Hide()
             end
@@ -188,15 +193,15 @@ PS._CreatePlateValues = function(context)
         elseif slot.kind == "bar" then
             local percent
             if slot.source == "healthPercent" then
-                percent = ReadPercent(UnitHealthPercent, data.unit, data.healthValue, data.healthMaxValue, false)
+                percent = ReadPercent(not data.deadPlayer and UnitHealthPercent or nil, data.unit, data.healthValue,
+                    data.healthMaxValue, false)
             elseif slot.source == "powerPercent" and data.power:IsShown() then
                 percent = ReadPercent(UnitPowerPercent, data.unit, data.powerValue, data.powerMaxValue, true)
             elseif slot.source == "threatPercent" and data.threatInfo and data.threatInfo.engaged then
-                if data.threatInfo.hasOpaquePercent then
-                    percent = data.threatInfo.percentOpaque
-                else
-                    percent = data.threatInfo.percent
-                end
+                local _, signed
+                percent, _, signed = ThreatText.ShownPercent(data.threatInfo)
+                -- A signed percent (readable) fills by its size: how far ahead, or how far short of pulling it.
+                if signed then percent = math.abs(percent) end
             end
             if HasValue(percent) and pcall(graphic.SetValue, graphic, percent) then graphic:Show() else graphic:Hide() end
         else

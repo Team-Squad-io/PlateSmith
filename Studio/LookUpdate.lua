@@ -11,13 +11,15 @@ Options.LookUpdate = LookUpdate
 
 local WIDTH, TEXT_X, TOP = 540, 26, 58
 
--- The look db (the working settings) was made from, when it is behind the latest version: its preset, else nil (no
--- look, an unknown one, or up to date). A look without a readable version is version 1's.
+-- The look db (the working settings) was made from, when it is behind the latest version and a later version changed
+-- that look (ProfilePresets.LookNotes: a version changing another look alone is nothing to offer): its preset, else nil
+-- (no look, an unknown one, or up to date). A look without a readable version is version 1's.
 function LookUpdate.Behind(db)
     db = db or PS.GetSettings()
     local Presets = PS.ProfilePresets
     local preset = db and type(db.look) == "string" and Presets.Get(db.look) or nil
-    if not preset or (tonumber(db.lookVersion) or 1) >= Presets.LOOK_VERSION then return nil end
+    local from = db and tonumber(db.lookVersion) or 1
+    if not preset or from >= Presets.LOOK_VERSION or #Presets.LookNotes(preset.id, from) == 0 then return nil end
     return preset
 end
 

@@ -419,10 +419,18 @@ PS.ObjectPlate = ObjectPlate
 -- from a unit) and Studio's preview (from Test values), so they agree. read holds the facts' readers, each called only
 -- when the decision needs it, with unit (a unit token, or the preview's samples): IsPlayer (true, false or nil), PvP
 -- (a truthy state while PvP-flagged), Relationship (group, guild, friend, recent or nil), ClassFile (may be protected:
--- only ClassColour reads it) and Neutral (true for a neutral reaction).
+-- only ClassColour reads it) and Reaction (UnitReaction toward you when readable: 3 unfriendly, 4 neutral; else nil).
 local PlateColours = {}
 PS.PlateColours = PlateColours
 PlateColours.HOSTILE, PlateColours.NEUTRAL, PlateColours.FRIENDLY = { 0.9, 0.16, 0.16 }, { 1, 0.82, 0 }, { 0.35, 0.75, 1 }
+-- Unfriendly (reaction 3: attackable, will not attack first) is orange, between hostile and neutral, as the game's own
+-- reaction colours have it (maintainer, 2026-11-20: "Neutral and Unfriendly? as it's different").
+PlateColours.UNFRIENDLY = { 1, 0.5, 0.1 }
+-- A friendly NPC is the game's own green, as its tooltip and Blizzard's plates draw it; the blue FRIENDLY is a friendly
+-- player's (maintainer, 2026-11-21: "Why is their name blue ... Green = friendly, should match the name in the
+-- tooltip", of Orgrimmar Grunts).
+PlateColours.FRIENDLY_NPC = { 0, 1, 0 }
+local REACTION_COLOURS = { [3] = PlateColours.UNFRIENDLY, [4] = PlateColours.NEUTRAL }
 
 -- A friendly player's PvP colour (relationshipColours.pvp) while Display colours one (PvPMark.Colours) and the unit is
 -- flagged, else nil. Whether it goes on the bar or the name is PvPMark.ColourOnBar's.
@@ -603,8 +611,8 @@ end
 
 -- The unit's own colour, without PvP (PlateColours.PvP): its name's, and its health bar's unless the design or the PvP
 -- colour sets the bar's. An object's gold; a friendly player's social colour (while Group, guild & friends come before
--- class colours is on), else its class colour where the part's Class colour is ticked, else blue; a friendly NPC's
--- Blizzard class colour or blue; an enemy's class colour where the part's Class colour is ticked (Enemy players),
+-- class colours is on), else its class colour where the part's Class colour is ticked, else blue; a friendly NPC
+-- green (yellow while neutral, orange while unfriendly); an enemy's class colour where the part's Class colour is ticked (Enemy players),
 -- else its reaction. classColour: the part's Class colour (Schema's CLASS_COLOUR.On; nil for a plate type without
 -- one). relationshipKnown: relationship was read already. Returns r, g, b; then, while the class file is protected,
 -- true and the class file: the caller paints with Secret.SetClassColour (r, g, b where it refuses).
@@ -618,13 +626,18 @@ function PlateColours.Base(db, read, unit, friendly, object, relationship, relat
                 or S.defaultRelationshipColours[relationship]
             if colour then return colour.r, colour.g, colour.b end
         end
-        if classColour == nil then
+        -- Only a player takes its class colour here: an NPC has a class too (a hunter-like one drew green), and a
+        -- neutral one the client calls friendly is yellow, as Blizzard's plates draw it (maintainer, 2026-11-20:
+        -- "neutral mobs are green health?").
+        local player = read.IsPlayer(unit)
+        if classColour == nil and player ~= false then
             local r, g, b = PS.Secret.ClassColour((read.ClassFile(unit)))
             if r then return r, g, b end
         end
-        fallback = PlateColours.FRIENDLY
+        fallback = player == false and (REACTION_COLOURS[read.Reaction(unit)] or PlateColours.FRIENDLY_NPC)
+            or PlateColours.FRIENDLY
     else
-        fallback = read.Neutral(unit) and PlateColours.NEUTRAL or PlateColours.HOSTILE
+        fallback = REACTION_COLOURS[read.Reaction(unit)] or PlateColours.HOSTILE
     end
     if classColour then
         local r, g, b, protected, classFile = FactsClass(db, read, unit)
@@ -774,9 +787,10 @@ PS._CreatePlateIdentity = function(context)
     local LIVE_FACTS = {
         IsPlayer = IsPlayerUnit, PvP = FriendlyPvPState, Relationship = FriendlyRelationship,
         ClassFile = PS.Secret.ClassFile,
-        Neutral = function(unit)
-            local reaction = UnitReaction(unit, "player")
-            return IsReadable(reaction) and type(reaction) == "number" and reaction == 4
+        Reaction = function(unit)
+            if type(UnitReaction) ~= "function" then return nil end
+            local ok, reaction = pcall(UnitReaction, unit, "player")
+            if ok and IsReadable(reaction) and type(reaction) == "number" then return reaction end
         end,
     }
 

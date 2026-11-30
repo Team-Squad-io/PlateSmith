@@ -168,8 +168,15 @@ end
 local function Import(window)
     local look = window.lookUpdate
     if look then
-        -- A look's update: the same import, by the one route a look takes into a profile, then the version recorded.
-        local ok, reason = PS.ProfilePresets.Import(look.id, Selection(window))
+        -- A look's update: only what the look changed since the profile's version (ProfilePresets.Update), keeping the
+        -- profile's own changes; a profile with no kept version takes the look's latest whole (Import). Then the
+        -- version recorded.
+        local ok, reason
+        if look.older then
+            ok, reason = PS.ProfilePresets.Update(look.id, look.from, Selection(window))
+        else
+            ok, reason = PS.ProfilePresets.Import(look.id, Selection(window))
+        end
         if not ok then return Chat.Print(PS.BlueprintFailureMessage(reason)) end
         PS.Profiles.RecordLook(look.id)
         Options:Refresh(true)
@@ -450,7 +457,9 @@ end
 
 -- A look's update (Studio/LookUpdate.lua): the import review with the look's latest version (ProfilePresets.Document)
 -- as the incoming Blueprint, so the player sees what it would change on their profile design by design and picks the
--- sections; Update selected imports them by ProfilePresets.Import and records the version, unsaved. General settings
+-- sections; Update selected takes, in them, only what the look changed since the profile's version
+-- (ProfilePresets.Update; the whole latest, ProfilePresets.Import, when that version is not kept) and records the
+-- version, unsaved. General settings
 -- start unticked (they are the whole profile's: Where plates show, Clicking, fonts, threat colours...). With the
 -- profile's older version kept (ProfilePresets.Snapshot), Show also offers the look's own changes, drawn, and What's new?
 -- its notes in words.
@@ -472,10 +481,17 @@ function Options:ShowLookUpdate(id)
     window.checkboxes.other:SetChecked(false)
     window.checkboxes.other:Hide()
     PlaceSections(window)
-    window.lookNote:SetText(string.format(L["Each ticked section takes the %s look's latest: its designs, sizes and styles "
-        .. "(and the rules on its parts: rules you added there go). Context designs and object types the look has none of "
-        .. "stay. General settings (Where plates show, Clicking, fonts, threat colours) stay unless you tick them. It is "
-        .. "an unsaved change: Save keeps it, Revert undoes it."], preset.name))
+    if window.lookUpdate.older then
+        window.lookNote:SetText(string.format(L["Each ticked section takes only what the %s look changed since version "
+            .. "%d, the version this profile was made from. Everything else stays as you have it, your own changes "
+            .. "included. General settings (Where plates show, Clicking, fonts, threat colours) stay unless you tick them. "
+            .. "It is an unsaved change: Save keeps it, Revert undoes it."], preset.name, from))
+    else
+        window.lookNote:SetText(string.format(L["Each ticked section takes the %s look's latest: its designs, sizes and "
+            .. "styles (and the rules on its parts: rules you added there go). Context designs and object types the look "
+            .. "has none of stay. General settings (Where plates show, Clicking, fonts, threat colours) stay unless you "
+            .. "tick them. It is an unsaved change: Save keeps it, Revert undoes it."], preset.name))
+    end
     window.lookNote:Show()
     window.lookNews:SetShown(from ~= nil and from < Presets.LOOK_VERSION)
     Options.ImportPreview.ResetPage(window)

@@ -18,14 +18,20 @@ function Format.Percent(value)
     return type(value) == "number" and string.format("%d%%", math.floor(value + 0.5)) or nil
 end
 
+-- "+83%", "-20%", "+0%": a percent with its sign.
+function Format.SignedPercent(value)
+    return type(value) == "number" and string.format("%+d%%", math.floor(value + 0.5)) or nil
+end
+
 function Format.SignedLead(value)
     if type(value) ~= "number" then return nil end
     return (value > 0 and "+" or "") .. Format.Abbreviate(value)
 end
 
--- "88%  +1.2k", either half alone, or nil when neither is readable.
-function Format.Threat(percent, lead)
-    local percentText, leadText = Format.Percent(percent), Format.SignedLead(lead)
+-- "88%  +1.2k", either half alone, or nil when neither is readable. signed: the percent with its sign.
+function Format.Threat(percent, lead, signed)
+    local percentText = (signed and Format.SignedPercent or Format.Percent)(percent)
+    local leadText = Format.SignedLead(lead)
     if percentText and leadText then return percentText .. "  " .. leadText end
     return percentText or leadText
 end

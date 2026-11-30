@@ -217,6 +217,21 @@ local function Peek(unit)
     return ActionIcon.Classify(value)
 end
 
+-- The PlateSmith plate of the interaction target now (its nameplate's data), or nil; false when the client cannot say.
+-- The Action icon's target changes and Cultivation's refusal on a herb no ID names (ObjectStatus) read it.
+function ActionIcon.SoftPlate()
+    local get = C_NamePlate and C_NamePlate.GetNamePlateForUnit
+    if type(get) ~= "function" then return false end
+    local ok, root = pcall(get, ActionIcon.SOFT)
+    if not ok or not IsReadable(root) then return false end
+    if type(root) ~= "table" then return nil end
+    if type(root.IsForbidden) == "function" then
+        local okForbidden, forbidden = pcall(root.IsForbidden, root)
+        if not okForbidden or not IsReadable(forbidden) or forbidden == true then return nil end
+    end
+    return root.PlateSmithData
+end
+
 function ActionIcon.PeekKind(unit)
     return (Peek(unit))
 end
@@ -486,19 +501,7 @@ PS._CreatePlateActionIcon = function(context)
     PS.Ticker.Register(ActionIcon.TICKER, ActionIcon.INTERVAL, function() RunBatch(false, Pass.Tick) end)
     PS.Ticker.SetEnabled(ActionIcon.TICKER, false)
 
-    -- The plate of the interaction target now (its nameplate's), or nil; false when the client cannot say.
-    local function SoftPlate()
-        local get = C_NamePlate and C_NamePlate.GetNamePlateForUnit
-        if type(get) ~= "function" then return false end
-        local ok, root = pcall(get, ActionIcon.SOFT)
-        if not ok or not IsReadable(root) then return false end
-        if type(root) ~= "table" then return nil end
-        if type(root.IsForbidden) == "function" then
-            local okForbidden, forbidden = pcall(root.IsForbidden, root)
-            if not okForbidden or not IsReadable(forbidden) or forbidden == true then return nil end
-        end
-        return root.PlateSmithData
-    end
+    local SoftPlate = ActionIcon.SoftPlate
 
     -- The interaction target changed: the icons of the plate it left and the one it is on may have (the backstop reads
     -- the rest). A client that cannot name the target's plate reads every plate. With corpse plates on, a plate the

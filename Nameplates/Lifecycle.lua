@@ -815,7 +815,7 @@ local function ApplyCastInfo(data, channel)
     data.castTimeTenths, data.castTimeAt = nil, nil
     UpdateCastTime(data, GetTime())
     cast:Show()
-    data.casting, data.castChannel = true, channel and true or false
+    data.casting, data.castChannel, data.castHeldUntil = true, channel and true or false, nil
     -- A part riding the cast bar's fill meets the other end of it while a channel fills from the right (Placement).
     if data.fillRiders and data.castFillReverse ~= nil and data.castFillReverse ~= data.castChannel then
         rounds.Reanchor(data)
@@ -838,7 +838,7 @@ local function HideCast(data)
         data.castHidden = true
     end
     data.castEndMS, data.castDuration, data.castTimeTenths, data.castNotInterruptible = nil, nil, nil, nil
-    data.casting = false
+    data.casting, data.castHeldUntil = false, nil
     activeCasts[data] = nil
     if PS.Interrupt then PS.Interrupt.Watch(data, false) end
     PS.Stacking.PlateCasting(data, false)
@@ -869,6 +869,31 @@ end
 
 local UpdateValueAnchors -- (below)
 
+-- The cast that just stopped was interrupted (castStop: set by the event handler for UNIT_SPELLCAST_INTERRUPTED, or
+-- UNIT_SPELLCAST_CHANNEL_STOP naming an interrupter; by: the game's interruptedBy). With castInterruptedBy on, a bar
+-- that showed the cast stays Interrupt.HOLD seconds, full, red, saying who (Interrupt.ShowInterrupted); the cast
+-- ticker (UpdateCastTimes) hides it then, and a new cast takes the bar back at once (ApplyCastInfo). (In rounds:
+-- this file's main chunk is at Lua 5.1's 200 locals.)
+rounds.castStop = { interrupted = false, by = nil }
+function rounds.HoldInterrupted(data)
+    local castStop = rounds.castStop
+    if not (castStop.interrupted and data.casting and db and db.castInterruptedBy == true) then return false end
+    local cast = data.cast
+    if not pcall(cast.SetMinMaxValues, cast, 0, 1) then return false end
+    cast:SetValue(1)
+    cast:SetReverseFill(false)
+    local colour = PS.Interrupt.COLOUR
+    cast:SetStatusBarColor(colour[1], colour[2], colour[3])
+    PS.Interrupt.ShowInterrupted(data.castName, castStop.by)
+    data.castTime:Hide()
+    data.castEndMS, data.castDuration, data.castTimeTenths, data.castNotInterruptible = nil, nil, nil, nil
+    data.casting, data.castHeldUntil = false, GetTime() + PS.Interrupt.HOLD
+    activeCasts[data] = true
+    PS.Interrupt.Watch(data, false)
+    PS.Stacking.PlateCasting(data, false)
+    return true
+end
+
 -- Value text can anchor to the cast bar, and templates read the cast. A names-only plate can show
 -- its cast slim under its name (Placement's NameCast).
 local function UpdateCast(data)
@@ -882,7 +907,8 @@ local function UpdateCast(data)
         or (not slim and (data.namesOnly or data.layout.cast.visible == false)) then
         HideCast(data)
     elseif not ApplyCastInfo(data, false) and not ApplyCastInfo(data, true) then
-        HideCast(data)
+        -- An interrupted cast held on its bar stays until its time is up (the STOP after the INTERRUPTED, a layout).
+        if not rounds.HoldInterrupted(data) and not data.castHeldUntil then HideCast(data) end
     end
     MarkStacks(data)
     UpdateValueAnchors(data)
@@ -1179,9 +1205,13 @@ local function UpdateIdentity(data)
     data.relationship = ReadRelationship(data)
     local displayName = UnitDisplayNameValue(unit)
     local SetPlateText = PlateIdentity.SetPlateText
+    -- Total RP 3's roleplay name, while roleplayNames is on and TRP3 names this unit (Nameplates/Roleplay.lua).
+    local roleplay = db.roleplayNames == true and PS.Roleplay.For(unit) or nil
     -- /ps testname: typed text (a plain string) in the unit's name's place until cleared (rounds.SetTestName).
     if data.testName then
         SetPlateText(data.name, data.testName)
+    elseif roleplay then
+        SetPlateText(data.name, roleplay.name)
     elseif not (HasValue(displayName) and SetPlateText(data.name, displayName)) then
         SetPlateText(data.name, "")
     end
@@ -1218,19 +1248,24 @@ local function UpdateIdentity(data)
     end
     -- A PvP-flagged ally's colour: on the bar where it shows one in the automatic colour, else on the name.
     local pvp = data.friendly and not data.object and PlateIdentity.FriendlyPvPColour(unit) or nil
+    data.pvpColoured = pvp ~= nil
     local pvpOnBar, pvpOnName = false, false
     if pvp then
         pvpOnBar, pvpOnName = PvPMark.ColourOnBar(db, data.profile, not data.namesOnly and not S.TurnedOff(data.layout.health))
     end
     -- The Name's own colour (Custom) while its Class colour is unticked, under a flagged ally's PvP colour.
     local ownName = PS.PlateColours.OwnName(data.profile, nameClass)
-    if pvpOnName then
+    if roleplay and roleplay.r and not data.testName then
+        -- TRP3's colour for the name, where TRP3 colours names (its own setting).
+        data.name:SetTextColor(roleplay.r, roleplay.g, roleplay.b)
+    elseif pvpOnName then
         data.name:SetTextColor(pvp.r, pvp.g, pvp.b)
     elseif ownName then
         data.name:SetTextColor(ownName.r, ownName.g, ownName.b)
     else
         PS.PlateColours.Paint(data.name, "SetTextColor", r, g, b, sink, classFile)
     end
+    Styles.OwnPainted(data.name)
     if pvpOnBar then
         data.health:SetStatusBarColor(pvp.r, pvp.g, pvp.b)
     elseif data.profile.healthColourMode == "custom" then
@@ -1239,6 +1274,7 @@ local function UpdateIdentity(data)
     else
         PS.PlateColours.Paint(data.health, "SetStatusBarColor", barR, barG, barB, barSink, barClassFile)
     end
+    Styles.OwnPainted(data.health)
     local questStarted, questNested = addPhases.Start()
     UpdateQuest(data)
     addPhases.Stop("quest", questStarted, questNested)
@@ -1356,6 +1392,9 @@ local function UpdateHealth(data)
     local unit, bar = data.unit, data.health
     local okHealth, health = pcall(UnitHealth, unit)
     local okMax, maximum = pcall(UnitHealthMax, unit)
+    -- A dead player shows empty (Readers.DeadPlayer); the health parts follow (data.deadPlayer).
+    data.deadPlayer = Readers.DeadPlayer(unit)
+    if data.deadPlayer and okHealth then health = 0 end
     local valid = okHealth and okMax
     if valid and IsReadable(health) and IsReadable(maximum) then
         valid = type(health) == "number" and type(maximum) == "number" and maximum > 0
@@ -2813,7 +2852,7 @@ function rounds.ObjectFade(data)
     local alpha
     if data.object and db.objectFadeUnable == true and data.objectUnable == true then
         local id = Readers.EntryID(data, true)
-        if not PS.ObjectStatus.Usable(id, data.objectKind, id and data.entryGUID) then alpha = PS.ObjectPlate.FADE end
+        if not PS.ObjectStatus.Usable(id, data.objectKind, id and data.entryGUID, data) then alpha = PS.ObjectPlate.FADE end
     end
     if data.reachCue == "dim" then alpha = PS.ObjectPlate.FADE end
     if data.objectFadeAlpha == alpha then return end
@@ -2867,6 +2906,7 @@ local function RemovePlate(unit)
     -- A unit still waiting to be added is dropped too, and Blizzard's frames it held put back.
     adds.Drop(unit)
     adds.Release(unit, false)
+    PS.Roleplay.Forget(unit)
     local data = active[unit]
     if not data then return end
     if PS.ThreatService then PS.ThreatService:UntrackEnemy(unit) end
@@ -2888,6 +2928,7 @@ local function RemovePlate(unit)
     data.threatTrackRetryAt = nil
     data.threatInfo, data.threatIdle, data.threatValuesSet, data.tankWarning = nil, nil, nil, nil
     data.healthValue, data.healthMaxValue, data.powerValue, data.powerMaxValue = nil, nil, nil, nil
+    data.deadPlayer = nil
     data.targeted, data.relationship, data.taggedShown, data.aurasWanted, data.pvpState = nil, nil, nil, nil, nil
     data.taggedGrey = nil
     data.inRange, data.rangeBand, data.rangeText = nil, nil, nil
@@ -3123,6 +3164,8 @@ local function RefreshAllNow(relayoutOnly, changedOnly)
     PS.ClickThrough.Apply()
     -- And the game's interact key settings (Settings › Objects & interacting).
     PS.Interaction.Apply()
+    -- Total RP 3's names: registered with TRP3 while the setting is on (Nameplates/Roleplay.lua).
+    PS.Roleplay.Apply(db ~= nil and db.roleplayNames == true)
     -- Friendly players' names-only switch follows who draws them (on, it leaves their plates no click area).
     NamePolicy.ApplyNamesOnly()
     PS.Conflicts.ForgetProvider()
@@ -3343,12 +3386,20 @@ function rounds.DeathCheck(data)
 end
 
 -- UNIT_FLAGS: tapped, PvP and combat state. Rules and stacks follow only a PvP change; what reads unit.incombat
--- ("combat": TemplateReaders) reads it again.
+-- ("combat": TemplateReaders) reads it again. A flagged ally's PvP colour (UpdateIdentity's data.pvpColoured) follows
+-- the flag too: the icon alone did, so a name stayed green after the flag ran out until the plate was made again
+-- (maintainer 2026-11-26, UnitIsPVP false on a green name).
 function changes.UnitFlags(data)
     if rounds.DeathCheck(data) then return end
     UpdateTagged(data)
     MarkValues(data, "combat")
-    if UpdatePvPIcon(data) then
+    local marked = UpdatePvPIcon(data)
+    local coloured = data.friendly and not data.object and PlateIdentity.FriendlyPvPColour(data.unit) ~= nil or false
+    if coloured ~= (data.pvpColoured == true) then
+        UpdateIdentity(data)
+        marked = true
+    end
+    if marked then
         MarkRules(data)
         MarkStacks(data)
     end
@@ -3455,7 +3506,13 @@ local function UpdateCastTimes(now)
     local castTime = now * 1000
     for data in pairs(activeCasts) do
         local cast = data.cast
-        if not data.restrictedFriendly then
+        if data.castHeldUntil then
+            -- An interrupted cast held on its bar (HoldInterrupted): hidden when its time is up.
+            if now >= data.castHeldUntil then
+                HideCast(data)
+                MarkValues(data, "cast")
+            end
+        elseif not data.restrictedFriendly then
             cast:SetValue(castTime)
             UpdateCastTime(data, now)
         elseif data.restrictedOverlayEnabled and not pcall(cast.SetValue, cast, castTime) then
@@ -4067,6 +4124,12 @@ local function PlateFor(unit)
     return active[unit]
 end
 
+-- TRP3 named (or stopped naming) a plate's unit: its identity is drawn again.
+PS.Roleplay.onChange = function(unit)
+    local data = PlateFor(unit)
+    if data and db then RunBatch(false, SafePlateUpdate, data, UpdateIdentity) end
+end
+
 -- UNIT_AURA for a token that is not a plate's own (target, focus, boss): its plate, if any.
 -- Group members' own plates receive their nameplate event.
 local function AuraStandIn(unit)
@@ -4241,7 +4304,14 @@ local function HandleEvent(event, unit)
         pending.quests, pending.questEvent = true, logSeen and "QUEST_LOG_UPDATE" or event
     else
         local data = PlateFor(unit)
-        if data then SafePlateUpdate(data, CAST_TIMING_EVENTS[event] and UpdateCastTiming or UpdateCast) end
+        if data then
+            -- Interrupted (HoldInterrupted): every INTERRUPTED, and a channel's STOP that names who did it.
+            local castStop = rounds.castStop
+            castStop.interrupted = event == "UNIT_SPELLCAST_INTERRUPTED"
+                or (event == "UNIT_SPELLCAST_CHANNEL_STOP" and Secret.HasValue(castStop.by))
+            SafePlateUpdate(data, CAST_TIMING_EVENTS[event] and UpdateCastTiming or UpdateCast)
+        end
+        rounds.castStop.interrupted, rounds.castStop.by = false, nil
     end
 end
 
@@ -4252,9 +4322,13 @@ do
     local RecordEvent = PS.Performance and PS.Performance.RecordEvent
     local PLATE_ADDED = PS.Performance and PS.Performance.PLATE_ADDED
     local byEvent = unitFilters.byEvent
-    eventFrame:SetScript("OnEvent", function(_, event, unit)
+    eventFrame:SetScript("OnEvent", function(_, event, unit, _, _, interruptedBy)
         local ignored = byEvent[event]
         if ignored and IsReadable(unit) and type(unit) == "string" and not active[unit] and ignored[unit] then return end
+        -- Who interrupted a cast (12.0's fourth argument of these two; HoldInterrupted), for HandleEvent.
+        if event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+            rounds.castStop.by = interruptedBy
+        end
         local memory = RecordEvent and PS.Performance.Memory()
         local started = RecordEvent and Clock()
         local built, spared, queued = counters.platesBuilt, counters.sparesUsed, counters.deferredAdds

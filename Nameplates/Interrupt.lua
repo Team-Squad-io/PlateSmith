@@ -208,6 +208,52 @@ events:SetScript("OnEvent", function(_, event, unit)
     Check()
 end)
 
+-- Who interrupted a cast (castInterruptedBy, 1.4.3; CurseForge request 2026-11-26): the game names them on
+-- UNIT_SPELLCAST_INTERRUPTED and UNIT_SPELLCAST_CHANNEL_STOP (interruptedBy, a GUID, new in 12.0; it may be protected).
+-- The cast bar stays HOLD seconds, full, in COLOUR (Blizzard's interrupted red), its spell text saying who.
+-- Two seconds (maintainer 2026-11-29: one was gone before it could be read in a dungeon pull).
+Interrupt.HOLD = 2
+Interrupt.COLOUR = { 1, 0, 0 }
+
+-- The interrupter's name (possibly protected) and readable class file (nil: unknown) for guid. Neither is ever
+-- compared or worked on in Lua: the name only reaches SetFormattedText.
+function Interrupt.Who(guid)
+    if not Secret.HasValue(guid) then return nil end
+    local name, classFile
+    local byName = rawget(_G, "UnitNameFromGUID")
+    if type(byName) == "function" then
+        local ok, found = pcall(byName, guid)
+        if ok and Secret.HasValue(found) then name = found end
+    end
+    local byPlayer = rawget(_G, "GetPlayerInfoByGUID")
+    if type(byPlayer) == "function" then
+        local ok, _, class, _, _, _, found = pcall(byPlayer, guid)
+        if ok then
+            if name == nil and Secret.HasValue(found) then name = found end
+            if IsReadable(class) and type(class) == "string" then classFile = class end
+        end
+    end
+    return name, classFile
+end
+
+-- text (the cast bar's spell text): "Interrupted by <name>" (the name in its class colour when that is known), else
+-- "Interrupted" (no one named, or a name the client would not write).
+function Interrupt.ShowInterrupted(text, guid)
+    local name, classFile = Interrupt.Who(guid)
+    if name ~= nil then
+        local format = PS.L["Interrupted by %s"]
+        local r, g, b = Secret.ClassColour(classFile)
+        local at = r and format:find("%s", 1, true)
+        if at then
+            format = format:sub(1, at - 1) .. string.format("|cff%02x%02x%02x", math.floor(r * 255 + 0.5),
+                math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5)) .. "%s|r" .. format:sub(at + 2)
+        end
+        if pcall(text.SetFormattedText, text, format, name) then return true end
+    end
+    text:SetText(PS.L["Interrupted"])
+    return false
+end
+
 -- For tests: forget the resolved spell, this frame's answer and the watched plates.
 function Interrupt._Reset()
     state.resolved, state.spell, state.readAt, state.last, state.used = false, nil, nil, nil, false

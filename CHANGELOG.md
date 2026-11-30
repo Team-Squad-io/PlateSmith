@@ -2,6 +2,81 @@
 
 Each release lists what players will notice. CurseForge shows this file as the release notes.
 
+## 1.4.3
+
+### New
+
+- **Threat window Layer.** Each threat window has a **Layer** (Settings › Modules › Threat › Threat windows, under
+  Background opacity): Low, Medium, High or Top. On Medium the game's own panels (bags, map, character sheet) open
+  over the window, as they do over other meters; Top keeps it over nearly everything. Every window, yours included,
+  is now on Medium, so the threat windows no longer cover your bags and map; pick Top to keep the old behaviour.
+  Thanks to tinect for the idea and the first version (PR #4).
+- **Who interrupted a cast.** An interrupted cast now stays on its bar for two seconds, red, saying **Interrupted by**
+  and who did it, in their class colour (just **Interrupted** where the game does not say who). Studio › Cast bar ›
+  Display › **Show who interrupted it**. On for new profiles; existing profiles have it off until you tick it.
+- **Total RP 3 names.** With Total RP 3 installed, players' plates show their roleplay names, in their profile
+  colour where Total RP 3 colours names. Which units get one (in combat, in instances, out of character) follows
+  Total RP 3's own nameplate settings. Studio › Name › Display › **Total RP 3 names** (shown while TRP3 is
+  installed). On for new profiles; existing profiles have it off until you tick it.
+
+### Changed
+
+- **Tanks see "losing it" sooner.** A mob you hold turns to the losing colour once someone has 80% of your threat (it
+  was 90%, so one big hit usually went from holding straight to lost). The `threat.losing` rule word and the threat
+  window's LOSING follow.
+- **Threat % on a mob you hold.** The game's figure reads 100% the whole time you are the target, however close
+  anyone is. Now, on a mob you hold, the threat text (and a Threat % text or bar) shows how far ahead of the next
+  highest you are, as a share of your threat: 83% when they have 17% of yours, 100% alone, and 20% or less
+  turns the losing colour. **Threat %** (Studio › Threat › Display) picks another: signed (+83% holding it,
+  -20% when you are 20% short of pulling one), the next highest's share (17%), or the game's figure (100%).
+  Once you target something else it keeps the last figure read (marked ~) for as long as you hold the mob, rather
+  than going back to 100%. Where the game hides the numbers (most instances) it still reads 100%. Custom text's
+  `{threat.percent}` and rules keep the game's figure.
+
+### Fixed
+
+- **No red flash while you hold a mob.** Where the game hides your threat, plates follow the mob's target, and a mob
+  casting at someone else turns to them for the cast. The plate went red for that moment. A mob that was on you now
+  has to stay on someone else for a second before the plate changes.
+- **Off-tank colour in dungeons and raids.** With two tanks, a mob the other tank held turned the "someone else has
+  it" colour (red) instead of the off-tank colour wherever the game hides who it targets. The game's own hidden answer
+  for the other tank now picks between the two.
+- **Friendly players' names no longer turn green by mistake.** A plate that had shown a friendly NPC (green name, made
+  white by a rule such as the Blizzard look's) could put the NPC's green back on the next player's name when that rule
+  stopped, until the plate was made again (look away and back). A part's own colour, painted again, is now what a
+  stopped rule goes back to. A flagged ally's green name also goes as soon as the flag runs out.
+- **Cultivation in instances.** Instances hide which herb a node is, so a herb there could say **Cultivate ready**
+  when it was above your level. It now says **Cultivate ready?**, and once the game refuses it as too high level,
+  that node says **Cultivate at a higher level**.
+- **Dead players' health.** A player who had died and released (a ghost) still showed some health on their plate,
+  because the game gives ghosts health. A dead player's health bar, health % and health text now read 0.
+- **Friendly and neutral NPCs' colours.** An NPC the game counts as friendly took its class colour, so a neutral
+  mob could show green (a hunter's colour). Only players take class colours now: a friendly NPC is green, and yellow
+  when it is neutral, as on Blizzard's plates (blue stays a friendly player's colour).
+- **Blizzard look: Friendly NPCs match the tooltip.** The look painted every NPC on the Friendly NPCs tab one fixed
+  green, so an NPC of a faction you are Unfriendly with (Timbermaw Hold before Neutral), which the game still counts
+  as friendly, was green while its tooltip was orange. The look now uses the automatic colour: green, yellow when
+  neutral, orange when unfriendly. A new look version (3): profiles made from the Blizzard look are offered it in
+  Studio; other looks are unchanged, so their profiles are not asked. To change yours by hand: Friendly NPCs ›
+  Health bar › Colour › Automatic.
+- **Blizzard look: the level is coloured by difficulty.** Blizzard's own level box shows a mob's level in the game's
+  colour for it against yours (a level 56 mob green for a level 60 player), but the look drew every level gold. It
+  now uses the Level's Colour › Difficulty, and its gold rule is gone. A new look version (4), offered to profiles
+  made from the Blizzard look. To change yours by hand: Level › Colour › Difficulty, and untick the gold rule.
+- **Updating to a look's latest keeps your changes.** Update selected replaced each ticked design with the look's
+  whole latest version, so anything you had changed or added there (a threat text under the bar, a moved part) was
+  lost. It now takes only what the look changed since your profile's version and leaves the rest as you have it. The
+  review shows exactly that.
+- **Unfriendly mobs are orange.** Mobs that are unfriendly to you (attackable, but they will not attack first, as
+  with a faction you are Unfriendly with) were red like hostile ones. They are now orange, between hostile red and
+  neutral yellow, as the game colours them. The soft glow's and images' Reaction colour follows.
+- **Text stays inside the bar it is stuck in.** A text stuck inside a bar (Stick to Right with a negative X, Left with
+  a positive one, or Top or Bottom with Y pointing into the bar) ran past the bar's end, or under a part beside it
+  such as a health value. Now it stays inside: it is cut short with "…" at the bar's end or before the first part on
+  the bar in its way, only when it is too long. Name, Guild, Target name, Threat, Tagged, Status and custom text all
+  do this, inside a bar or a box or image fitted over one. Studio draws a dashed guide under the selected text from
+  where it starts to where it stops, and says so under **Stick to**. **Free** still lets a text run past.
+
 ## 1.4.2
 
 ### New

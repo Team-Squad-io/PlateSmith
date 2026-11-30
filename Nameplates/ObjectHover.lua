@@ -134,7 +134,7 @@ PS._CreatePlateObjectHover = function(context)
             tooltip:AddLine(label, colour[1], colour[2], colour[3])
         end
         local id = EntryID(data)
-        local text, colourKey = ObjectStatus.Text(id, unable, kind, id and data.entryGUID)
+        local text, colourKey = ObjectStatus.Text(id, unable, kind, id and data.entryGUID, data)
         if text then
             local colour = ObjectStatus.COLOURS[colourKey] or ObjectStatus.COLOURS.plain
             tooltip:AddLine(text, colour[1], colour[2], colour[3])

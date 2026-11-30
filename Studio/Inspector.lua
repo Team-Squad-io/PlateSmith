@@ -537,6 +537,14 @@ local function BuildPlacement(page)
         end,
     })
     K.Add(section, behaviourRow)
+    -- A text stuck inside a bar stays inside it (Schema's TextStop): which way it grows and where it is cut short, as
+    -- the preview's guide shows (Editor's EditorStopNote).
+    local stopNote = K.Note(section, L["Stays inside Health bar: grows right, cut short at its end. Free lets it run past."])
+    K.Add(section, stopNote, function()
+        local note = Options:EditorStopNote(Options.selectedComponent)
+        if note and stopNote.text then stopNote.text:SetText(note) end
+        return note ~= nil
+    end)
     -- A custom part pinned to a part's top, bottom or right edge may ride that part's fill when it is a bar (Schema's
     -- FILL): its top or bottom at the fill's moving end, or the end's middle; and say what it does while that bar is
     -- not shown (no power, no cast).
@@ -1019,6 +1027,16 @@ local function BuildTextContexts(page)
         K.Add(nameSection, surnameRow, FriendlyPlayers)
         Options.SharedSettingNote(K, nameSection, FriendlyPlayers)
         Options.editorSurnameControl = surnames
+        -- Total RP 3's roleplay names (roleplayNames, a general setting; Nameplates/Roleplay.lua), while TRP3 is installed.
+        local getRoleplay, setRoleplay = SettingControl("roleplayNames")
+        local roleplayRow, roleplay = K.CheckRow(nameSection, L["Roleplay"], { text = L["Total RP 3 names"],
+            name = WidgetName("selected_roleplayNames", "Checkbox"), get = getRoleplay, set = setRoleplay })
+        Register(roleplay)
+        local function Roleplay() return PS.Roleplay.Available() end
+        K.Add(nameSection, roleplayRow, Roleplay)
+        K.Add(nameSection, K.Help(nameSection, L["Names and colours from Total RP 3 profiles. Which units get one (in "
+            .. "combat, in instances, out of character) follows Total RP 3's own nameplate settings. Every design."]),
+            Roleplay)
         -- The name's own colour (Schema's NAME_COLOUR): Custom, the colour picked; unticked, its automatic colour.
         -- Picking a colour or ticking Custom unticks Class colour (which wins while ticked); Cancel restores both.
         local namePicked
@@ -1263,6 +1281,22 @@ local function BuildTextContexts(page)
             name = WidgetName("selected_threatTextFormat", "Dropdown"), get = getThreat, set = setThreat })
         Options.editorThreatTextFormat = Register(threatFormat)
         K.Add(threatSection, threatRow)
+        -- The percent on a mob you hold (ThreatText.HoldPercent).
+        local getHold, setHold = SettingControl("threatHoldPercent")
+        local holdRow, holdPercent = K.DropdownRow(threatSection, L["Threat %"], {
+            choices = { { value = "ahead", label = L["How far ahead (83%)"] },
+                { value = "signed", label = L["Ahead or short, signed (+83%, -20%)"] },
+                { value = "share", label = L["Next highest's share (17%)"] },
+                { value = "game", label = L["Game's figure (100%)"] } },
+            name = WidgetName("selected_threatHoldPercent", "Dropdown"), get = getHold, set = setHold })
+        Register(holdPercent)
+        K.AttachHelp(holdRow, L["The game's % reads 100 the whole time you are the target, however close anyone is. "
+            .. "How far ahead: 100 less the next highest's share of your threat (they have 17% of yours: 83%; 20% or "
+            .. "less is the losing colour). Next highest's share: their threat as a share of yours (80% or more is "
+            .. "losing). Signed: how far ahead as +83% while you hold it, and on a mob you do not hold, how far short of "
+            .. "pulling it as -20% (the game's 80%). Where the game hides the numbers (most instances) the game's % "
+            .. "shows."])
+        K.Add(threatSection, holdRow)
         K.Add(threatSection, K.Help(threatSection, L["% and gap: your threat and the margin the threat windows show "
             .. "(+ your margin while you hold it, - how far you are from pulling it). Where the game keeps the "
             .. "numbers private, only the % shows. Gap only: just the margin (+1.2k, -300); where the game keeps it private, "
@@ -1762,6 +1796,16 @@ local function BuildBarContexts(page)
             Mark(row, Area.Option(key))
             K.Add(castDisplay, row)
         end
+        -- Who interrupted it (castInterruptedBy, a general setting: every design).
+        local getBy, setBy = SettingControl("castInterruptedBy")
+        local byRow, by = K.CheckRow(castDisplay, L["Interrupted"], { text = L["Show who interrupted it"],
+            name = WidgetName("selected_castInterruptedBy", "Checkbox"), get = getBy, set = setBy })
+        Register(by)
+        K.Add(castDisplay, byRow)
+        Options.SharedSettingNote(K, castDisplay)
+        K.Add(castDisplay, K.Help(castDisplay, L["An interrupted cast stays on its bar a moment, red, saying "
+            .. "\"Interrupted by\" and who did it, in their class colour. Where the game does not say who, it says "
+            .. "\"Interrupted\"."]))
         TextRows(castDisplay, { context = "cast" })
     end)
 end

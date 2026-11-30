@@ -9,16 +9,23 @@ local Format = assert(PS.Format, "PlateSmith Format missing")
 local ThreatText = {}
 PS.ThreatText = ThreatText
 
+-- Whether you hold it (defined with the threat facts below).
+local Holding
+
 local function IsReadableNumber(value)
     return Secret.IsReadable(value) and type(value) == "number"
 end
 
 -- The gap is a kept target, hover, focus or group member's target read (the threat service's leadKept,
 -- kept for the profile's threatKeptHold), not a live one: its text starts with "~" so it is never
--- shown as live, and it looks stale as threatKeptStyle says (dimmed, fading with age, or grey).
+-- shown as live, and it looks stale as threatKeptStyle says (dimmed, fading with age, or grey). The
+-- percent on a mob you still hold after that hold (HoldPercent's last-seen figure) is marked the same way.
 local KEPT_PREFIX = "~"
 local function Kept(info)
-    return type(info) == "table" and info.leadKept == true
+    if type(info) ~= "table" then return false end
+    if info.leadKept == true then return true end
+    local _, lastSeen = ThreatText.HoldPercent(info)
+    return lastSeen == true
 end
 ThreatText.Kept = Kept
 ThreatText.KEPT_PREFIX = KEPT_PREFIX
@@ -98,18 +105,71 @@ local function KeptFormat(info, format)
     return KEPT_PREFIX .. format, nil
 end
 
--- Readable percent and signed lead, or "" when neither is readable.
-function ThreatText.Readable(percent, lead)
-    return Format.Threat(percent, lead) or ""
+-- Readable percent and signed lead, or "" when neither is readable. signed: the percent with its sign.
+function ThreatText.Readable(percent, lead, signed)
+    return Format.Threat(percent, lead, signed) or ""
+end
+
+-- The percent shown on a mob you hold, as the profile's threatHoldPercent says (the game's own reads 100
+-- whenever you are the target, whoever is close). ahead (the default): how far ahead of the next highest you
+-- are, as a percentage of your threat, 100 less ThreatText.RunnerUpShare (83 when they have 17% of yours,
+-- 100 alone, 20 or less losing, below 0 when they have more raw threat; maintainer, 2026-11-19: "100 - 17");
+-- share: RunnerUpShare itself; signed: ahead, shown with its sign (+83%), and on a mob you do not hold your
+-- percent less 100 (-20%: 20% short of pulling it; ReadablePercent). nil for game, when you do not hold it, or
+-- when the numbers are hidden. Without a live or kept lead, the last one read while you still hold the same mob
+-- (the threat service's heldLead; LastSeenShare), and true after it: the text marks it last-seen (Kept).
+local HOLD_PERCENTS = { ahead = true, share = true, game = true, signed = true }
+function ThreatText.HoldPercentMode()
+    local settings = Settings()
+    local mode = settings and settings.threatHoldPercent
+    return HOLD_PERCENTS[mode] and mode or "ahead"
+end
+
+function ThreatText.HoldPercent(info)
+    local mode = ThreatText.HoldPercentMode()
+    if mode == "game" then return nil end
+    local share, lastSeen = ThreatText.RunnerUpShare(info), nil
+    if not share then
+        share = ThreatText.LastSeenShare(info)
+        if not share then return nil end
+        lastSeen = true
+    end
+    return mode == "share" and share or 100 - share, lastSeen
+end
+
+-- The readable percent a threat text shows: HoldPercent while you hold the mob, else your percent (signed: less
+-- 100 on a mob you do not hold). Returns it (nil when none) and whether it shows with its sign.
+local function ReadablePercent(info)
+    local signed = ThreatText.HoldPercentMode() == "signed"
+    local held = ThreatText.HoldPercent(info)
+    if held then return held, signed end
+    if type(info.percent) == "number" then
+        if signed and Holding(info) == false then return info.percent - 100, true end
+        return info.percent, false
+    end
+    return nil, false
+end
+
+-- The percent a threat text or bar shows: HoldPercent, else the protected percent (for a sink only), else
+-- ReadablePercent. Returns the value, whether there is one, and whether it shows with its sign (readable then).
+function ThreatText.ShownPercent(info)
+    if type(info) ~= "table" then return nil, false, false end
+    local held = ThreatText.HoldPercent(info)
+    if held then return held, true, ThreatText.HoldPercentMode() == "signed" end
+    if info.hasOpaquePercent then return info.percentOpaque, true, false end
+    local readable, signed = ReadablePercent(info)
+    if readable then return readable, true, signed end
+    return nil, false, false
 end
 
 -- Everything readable in a threat record, falling back to "YOU" while solo.
 function ThreatText.Record(info)
     if type(info) ~= "table" then return "" end
-    local value = ThreatText.Readable(info.percent, info.lead)
+    local percent, signed = ReadablePercent(info)
+    local value = ThreatText.Readable(percent, info.lead, signed)
     if value ~= "" then return MarkKept(info, value) end
     local parts = {}
-    if type(info.percent) == "number" then parts[#parts + 1] = Format.Percent(info.percent) end
+    if percent then parts[#parts + 1] = (signed and Format.SignedPercent or Format.Percent)(percent) end
     -- L: the lead percentage, T: raw threat.
     if type(info.leadPercent) == "number" then
         parts[#parts + 1] = string.format(L["L%s"], Format.Percent(info.leadPercent))
@@ -182,10 +242,9 @@ local function SinkCall(fontString, format, age, count, a, b, c)
 end
 
 local function ApplySinkText(fontString, info, gap)
-    local hasPercent = type(info.percent) == "number" or info.hasOpaquePercent == true
-    -- Assign opaque values without and/or: that would test a protected value's truthiness.
-    local percent, lead = info.percent, info.leadPercent
-    if info.hasOpaquePercent then percent = info.percentOpaque end
+    -- ShownPercent returns opaque values without and/or: that would test a protected value's truthiness.
+    local percent, hasPercent = ThreatText.ShownPercent(info)
+    local lead = info.leadPercent
     local leadKind = 0
     if gap ~= nil then
         lead, leadKind = gap, 2
@@ -219,7 +278,8 @@ end
 
 -- The lead percentage and raw threat forms (L…%, T…), for the "detailed" threat text.
 local function ApplyDetailed(fontString, info, gap)
-    local readable = ThreatText.Readable(info.percent, info.lead)
+    local percent, signed = ReadablePercent(info)
+    local readable = ThreatText.Readable(percent, info.lead, signed)
     if readable ~= "" then
         fontString:SetText(MarkKept(info, readable))
         return "readable"
@@ -245,15 +305,10 @@ local function ApplyCurveGap(fontString, info, gapOnly)
     if gapOnly then
         shown = pcall(fontString.SetFormattedText, fontString, "%+.0f", info.curveLeadOpaque)
     else
-        local percent
-        if info.hasOpaquePercent then
-            percent = info.percentOpaque
-        elseif IsReadableNumber(info.percent) then
-            percent = info.percent
-        else
-            return false
-        end
-        shown = pcall(fontString.SetFormattedText, fontString, "%.0f%%  %+.0f", percent, info.curveLeadOpaque)
+        local percent, hasPercent, signed = ThreatText.ShownPercent(info)
+        if not hasPercent then return false end
+        shown = pcall(fontString.SetFormattedText, fontString, signed and "%+.0f%%  %+.0f" or "%.0f%%  %+.0f", percent,
+            info.curveLeadOpaque)
     end
     -- For /ps diagnose's experimental section (readable words and counts only).
     info.curveState = shown and "shown" or "display-refused"
@@ -274,9 +329,11 @@ local function ApplyPercentGap(fontString, info, gap, withGap, gapOnly)
         fontString:SetText(MarkKept(info, Format.SignedLead(lead)))
         return "readable"
     end
-    if type(info.percent) == "number" or (lead ~= nil and not info.hasOpaquePercent) then
-        local text = Format.Threat(info.percent, lead) or ""
-        fontString:SetText(lead ~= nil and MarkKept(info, text) or text)
+    local percent, signed = ReadablePercent(info)
+    if percent or (lead ~= nil and not info.hasOpaquePercent) then
+        local text = Format.Threat(percent, lead, signed) or ""
+        -- Kept: a kept gap, or the last-seen percent on a mob you still hold (HoldPercent).
+        fontString:SetText(MarkKept(info, text))
         return "readable"
     end
     if info.hasOpaquePercent and type(fontString.SetFormattedText) == "function" then
@@ -358,10 +415,12 @@ PS.Ticker.SetEnabled(KEPT_TICKER, false)
 
 -- Threat facts, three-valued: true, false, or nil (unknown), from an engaged threat record (only
 -- readable values are stored on it). Thresholds follow the threat windows' melee rule (a mob
--- changes target at 110% of its holder's threat): losing while someone else has 90% of your
+-- changes target at 110% of its holder's threat): losing while someone else has 80% of your
 -- threat or more (or more raw threat than you, status 2), pulling from 90% of the pull threshold
 -- (or status 1). Rules read them (TemplateReaders) and the threat text is coloured by them.
-local LOSING_SHARE, PULLING_PERCENT = 0.9, 90
+-- LOSING_SHARE was 0.9 until 1.4.3: a lead of a tenth of your threat or less, which one big hit skipped, so the tank's
+-- losing colour seldom showed (maintainer, 2026-11-17: "80% of my threat").
+local LOSING_SHARE, PULLING_PERCENT = 0.8, 90
 -- Whether the holder the threat service matched (targetUnit) is you: the roster's answer
 -- (targetIsPlayer; in a raid your token is "raidN", so the token alone cannot say), else the
 -- "player" token itself. nil without a matched holder, or when the client would not say.
@@ -378,7 +437,7 @@ end
 -- not target has protected threat but a readable target, which is what the threat text and windows
 -- show for it (YOU, TANK). The record keeps only readable values (the threat service's kept read
 -- included, for its hold), so nil means none of them is readable.
-local function Holding(info)
+Holding = function(info)
     if info.playerThreatNoEntry == true then return false end
     local tanking = info.tanking
     if tanking == true or tanking == false then return tanking end
@@ -387,18 +446,45 @@ local function Holding(info)
     if type(percent) == "number" then return percent >= 100 end
     return HolderIsYou(info)
 end
+
+-- While you hold the mob: the next highest's threat as a percentage of yours (0 alone on its table;
+-- above 100 when someone has more raw threat but not the 110% to take it), from the tank lead, your
+-- margin before they reach 110% of your threat (lead = raw x 1.1 - theirs). The threat text shows
+-- it or 100 less it (HoldPercent) instead of the game's percent, which reads 100 whenever you are the
+-- target, and LOSING is it reaching LOSING_SHARE. nil when you do not hold it or the numbers are hidden.
+local function Share(raw, lead)
+    if type(raw) ~= "number" or type(lead) ~= "number" or raw <= 0 then return nil end
+    return math.max(0, (raw * 1.1 - lead) * 100 / raw)
+end
+
+function ThreatText.RunnerUpShare(info)
+    if type(info) ~= "table" or info.leadKind ~= "tank" or Holding(info) ~= true then return nil end
+    -- A kept lead goes with the raw threat read beside it (the service's keptRaw).
+    local raw = info.rawThreat
+    if info.leadKept == true then raw = info.keptRaw end
+    return Share(raw, info.lead)
+end
+
+-- RunnerUpShare from the last lead read on this mob (the threat service's heldLead and heldRaw, kept while you
+-- hold it), for the percent alone once the gap is gone: never live, so LOSING does not read it.
+function ThreatText.LastSeenShare(info)
+    if type(info) ~= "table" or info.lead ~= nil or info.heldSerial == nil or info.heldSerial ~= info.serial
+        or Holding(info) ~= true then
+        return nil
+    end
+    return Share(info.heldRaw, info.heldLead)
+end
+
 local THREAT_FACTS = {
     holding = Holding,
-    -- The gap is your margin before the next highest reaches 110% of your threat; someone at
-    -- LOSING_SHARE of it leaves a gap of (1.1 - LOSING_SHARE) of your threat or less.
+    -- Someone at LOSING_SHARE of your threat or more (RunnerUpShare; the 1e-9 absorbs float error
+    -- at exactly the share).
     losing = function(info)
         local holding = Holding(info)
         if holding ~= true then return holding end
         if info.status == 2 then return true end
-        local raw, gap = info.rawThreat, info.lead
-        if type(raw) == "number" and type(gap) == "number" and info.leadKind == "tank" then
-            return gap <= raw * (1.1 - LOSING_SHARE)
-        end
+        local share = ThreatText.RunnerUpShare(info)
+        if share then return share >= LOSING_SHARE * 100 - 1e-9 end
         if info.status == 3 then return false end
     end,
     pulling = function(info)

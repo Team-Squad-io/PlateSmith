@@ -283,6 +283,9 @@ PS._CreatePlatePlacement = function(context)
     -- A Dynamic part is pinned to its parent part's edge with a real anchor, so it follows that
     -- part live (a name's width as the text changes); to the part it takes the place of while its
     -- parent is turned off or absent. A custom part riding a bar's fill meets its fill (PlaceOnFill).
+    -- Returns the point it pinned region by (point, relative, relativePoint, x, y) when pinned to a part's edge; nothing
+    -- otherwise (centred, or riding a fill). The text stop (StopText) starts from it: a text's own GetPoint is refused
+    -- while its text is secret, so it is never read back.
     local function PlaceRegion(region, layout, key, data)
         local transform = Transforms(layout, data)[key]
         if not transform then return end
@@ -297,10 +300,13 @@ PS._CreatePlatePlacement = function(context)
             local x, y = (position.x or 0) * parentScale / scale, (position.y or 0) * parentScale / scale
             -- ApplyComponentLayout lets every part go first, so the parent cannot still hang off this
             -- part from another layout; should the client refuse anyway, the part keeps its place.
-            if (position.fill and PlaceOnFill(region, data, key, target, x, y))
-                or pcall(region.SetPoint, region, edge[3], parentRegion, edge[4], x, y) then
+            if position.fill and PlaceOnFill(region, data, key, target, x, y) then
                 if region.SetScale then region:SetScale(scale) end
                 return
+            end
+            if pcall(region.SetPoint, region, edge[3], parentRegion, edge[4], x, y) then
+                if region.SetScale then region:SetScale(scale) end
+                return edge[3], parentRegion, edge[4], x, y
             end
             region:ClearAllPoints()
         end
@@ -353,6 +359,141 @@ PS._CreatePlatePlacement = function(context)
         return false
     end
 
+    -- Text kept inside the part it is stuck in (Schema's TextStop): cut short with "..." at the part's far end or at the
+    -- part next along it. data.textStops: region -> its record { region, key, limit, grows, first (its own point),
+    -- fallback }. The limit is an empty frame of PlateSmith's own spanning the room the text has (from where it starts
+    -- to where it stops, TEXT_STOP_GAP short, level with it), placed by anchors alone, so nothing is measured to place
+    -- it. A readable text is then measured against the limit and given its width only while it is longer, so a short
+    -- one keeps its own width (and what is pinned to its end meets its words); a text whose width, or the room, cannot
+    -- be read (a protected name, a refused measure) is anchored to the limit instead (fallback), cut there whatever its
+    -- length. A stopped text, and what it stops at, fits again whenever its text changes (a SetText hook, made once per
+    -- region: StopHook).
+    local STOP_JUSTIFY = { right = "LEFT", left = "RIGHT", both = "CENTER" }
+    local STOP_FIRST = { right = "LEFT", left = "RIGHT" }
+    -- A point kept as { point, relative, relativePoint, x, y }, set again.
+    local function SetKeptPoint(region, kept)
+        return pcall(region.SetPoint, region, kept[1], kept[2], kept[3], kept[4], kept[5])
+    end
+
+    local function FitStop(record)
+        local region, limit = record.region, record.limit
+        local room = ReadNumber(limit, "GetWidth")
+        -- Its whole width: unbounded where the client says it, else measured on its own point at no set width (off
+        -- the limit, should it be anchored there).
+        local full = ReadNumber(region, "GetUnboundedStringWidth")
+        if not full then
+            if record.fallback then
+                record.fallback = nil
+                region:ClearAllPoints()
+                SetKeptPoint(region, record.first)
+            end
+            region:SetWidth(0)
+            full = ReadNumber(region, "GetStringWidth")
+        end
+        if full and room and room > 0 then
+            if record.fallback then
+                record.fallback = nil
+                region:ClearAllPoints()
+                SetKeptPoint(region, record.first)
+            end
+            region:SetWidth(full > room and math.max(1, room) or 0)
+            return
+        end
+        if record.fallback then return end
+        region:SetWidth(0)
+        record.fallback = true
+        if record.grows == "both" then
+            local edge = record.first[1]
+            region:ClearAllPoints()
+            if not (pcall(region.SetPoint, region, edge .. "LEFT", limit, edge .. "LEFT", 0, 0)
+                and pcall(region.SetPoint, region, edge .. "RIGHT", limit, edge .. "RIGHT", 0, 0)) then
+                region:ClearAllPoints()
+                SetKeptPoint(region, record.first)
+            end
+        else
+            local point = record.grows == "right" and "RIGHT" or "LEFT"
+            pcall(region.SetPoint, region, point, limit, point, 0, 0)
+        end
+    end
+
+    local function FitStops(data)
+        for _, record in pairs(data.textStops) do FitStop(record) end
+    end
+
+    local function StopHook(data, region)
+        if region.plateSmithStopHook or type(hooksecurefunc) ~= "function" or type(region.SetText) ~= "function" then return end
+        region.plateSmithStopHook = true
+        hooksecurefunc(region, "SetText", function()
+            if data.textStops and next(data.textStops) then FitStops(data) end
+        end)
+    end
+
+    -- The limit's two sides, level with the text's own point (first: the point PlaceRegion gave it, on its parent's
+    -- edge), in the text's units (the limit takes its scale). False when the text is not where TextStop says.
+    local function PlaceLimit(data, limit, first, key, parentKey, stop, target, grows, stopY)
+        local point, relative, relativePoint, x, y = first[1], first[2], first[3], first[4], first[5]
+        if type(x) ~= "number" or type(y) ~= "number" then return false end
+        local gap = S.TEXT_STOP_GAP
+        if grows == "both" then
+            if (point ~= "BOTTOM" or relativePoint ~= "TOP") and (point ~= "TOP" or relativePoint ~= "BOTTOM") then return false end
+            local reach = math.abs(x)
+            return pcall(limit.SetPoint, limit, point .. "LEFT", relative, relativePoint .. "LEFT", gap + x + reach, y)
+                and pcall(limit.SetPoint, limit, point .. "RIGHT", relative, relativePoint .. "RIGHT", x - reach - gap, y)
+        end
+        if point ~= STOP_FIRST[grows] then return false end
+        local transforms = Transforms(data.layout, data)
+        local own, above = transforms[key], transforms[parentKey]
+        local scale = own and own.scale > 0 and own.scale or 1
+        local lift = y - (stopY or 0) * (above and above.scale or 1) / scale
+        local far = grows == "right" and "RIGHT" or "LEFT"
+        local edge = stop == parentKey and far or (grows == "right" and "LEFT" or "RIGHT")
+        return pcall(limit.SetPoint, limit, point, relative, relativePoint, x, y)
+            and pcall(limit.SetPoint, limit, far, target, edge, grows == "right" and -gap or gap, lift)
+    end
+
+    local function StopText(data, region, key, point, relative, relativePoint, x, y)
+        local stops, layout = data.textStops, data.layout
+        local record = stops and stops[region]
+        local stop, grows, stopY
+        if IsText(region) then stop, grows, stopY = S.TextStop(layout, key, data.profile, data.absent) end
+        local parentKey = stop and layout[key].parent
+        local target = stop and PartRegion(data, stop)
+        if stop and not target then stop, target, stopY = parentKey, PartRegion(data, parentKey), 0 end
+        if target and target ~= region then
+            if point then
+                local first = { point, relative, relativePoint, x, y }
+                local limit = record and record.limit
+                if not limit then
+                    limit = CreateFrame("Frame", nil, data.overlay)
+                    if limit.EnableMouse then limit:EnableMouse(false) end
+                end
+                limit:ClearAllPoints()
+                limit:SetHeight(1)
+                if limit.SetScale then limit:SetScale(region.GetScale and region:GetScale() or 1) end
+                if PlaceLimit(data, limit, first, key, parentKey, stop, target, grows, stopY) then
+                    record = record or { region = region, limit = limit }
+                    record.key, record.grows, record.first, record.fallback = key, grows, first, nil
+                    data.textStops = stops or {}
+                    data.textStops[region] = record
+                    if region.SetJustifyH then region:SetJustifyH(STOP_JUSTIFY[grows]) end
+                    if region.SetWordWrap then region:SetWordWrap(false) end
+                    StopHook(data, region)
+                    if target.SetText then StopHook(data, target) end
+                    FitStop(record)
+                    return
+                end
+                limit:ClearAllPoints()
+                if record then record.limit = limit end
+            end
+        end
+        if record then
+            stops[region] = nil
+            record.limit:ClearAllPoints()
+            region:SetWidth(0)
+            if region.SetJustifyH then region:SetJustifyH("CENTER") end
+        end
+    end
+
     -- Combo points on the health bar (ComboOnBar) are anchored there at their placed scale.
     local function AnchorPart(data, region, key)
         if not data.layout[key] then return end
@@ -370,8 +511,9 @@ PS._CreatePlatePlacement = function(context)
             end
             region:ClearAllPoints()
         end
-        PlaceRegion(region, data.layout, key, data)
+        local point, relative, relativePoint, x, y = PlaceRegion(region, data.layout, key, data)
         PlaceDragon(data, region, key)
+        StopText(data, region, key, point, relative, relativePoint, x, y)
     end
 
     -- Hide with the parent: a part under another part (not a group) is hidden while that part is
@@ -517,6 +659,8 @@ PS._CreatePlatePlacement = function(context)
                 end
             end
             data.valueAnchorsDirty, data.fillRiders = false, riders or nil
+            -- What a text stops at may have moved: every stopped text fits again (StopText).
+            if data.textStops and next(data.textStops) then FitStops(data) end
         end
         MarkVisibility(data)
     end
@@ -719,6 +863,7 @@ PS._CreatePlatePlacement = function(context)
         -- The classification's icon is placed like its text, not centred on it: an empty text is
         -- 0 px wide, so an icon on its centre would sit half over the bar it is pinned to.
         if data.classificationIcon then AnchorPart(data, data.classificationIcon, "classification") end
+        if data.textStops and next(data.textStops) then FitStops(data) end
         Styles.ApplyDrawOrder(data)
         MarkVisibility(data)
     end

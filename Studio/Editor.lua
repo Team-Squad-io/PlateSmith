@@ -270,7 +270,8 @@ local targetHighlightChoices = {
 local targetGlowColourChoices = {
     { value = "custom", label = L["Custom"], help = L["The colour picked beside it."] },
     { value = "class", label = L["Class"], help = L["A player's class colour; anything else its reaction colour."] },
-    { value = "reaction", label = L["Reaction"], help = L["Red for hostile, yellow for neutral, green for friendly."] },
+    { value = "reaction", label = L["Reaction"],
+        help = L["Red for hostile, orange for unfriendly, yellow for neutral, green for friendly."] },
     { value = "threat", label = L["Threat"],
         help = L["Threat: your threat colour on this target while you're in combat with it; your custom colour otherwise."] },
 }
@@ -2217,6 +2218,8 @@ end
 function Options:UpdateEditorSelectionHandles()
     local stage = self.editorPreviewStage
     if not stage then return end
+    -- The selected text's room (StopEditorTexts), with the selection.
+    self:UpdateEditorStopGuide()
     local handles = self.editorSelectionHandles
     if not handles then
         handles = CreateFrame("Frame", nil, stage)
@@ -3410,6 +3413,144 @@ function Options:EditorPinDepth(key)
     return nil
 end
 
+-- Text kept inside the part it is stuck in (Schema's TextStop), as on the plates. Nothing in the preview is protected,
+-- so it measures: the room from where a text starts to where it stops (both ends for a centred one), TEXT_STOP_GAP
+-- short, caps its text's width (cut short with "...") while the text is longer; 0 lets it run whole.
+-- self.editorStops: key -> { stop, grows, room } for each text kept in now (the guide and the Inspector's note read
+-- it). Returns whether a cap changed (a text's insets, so where what is pinned to it meets it, change with it).
+local STOP_JUSTIFY = { right = "LEFT", left = "RIGHT", both = "CENTER" }
+local function StopRoom(component, text, holder, target, bar, grows)
+    local own, theirs = component:GetEffectiveScale(), holder:GetEffectiveScale()
+    if grows == "both" then
+        local left, right, centre = target:GetLeft(), target:GetRight(), text.GetCenter and text:GetCenter()
+        if type(left) ~= "number" or type(right) ~= "number" or type(centre) ~= "number" then return nil end
+        centre = centre * own
+        return 2 * (math.min(centre - left * theirs, right * theirs - centre) / own - Schema.TEXT_STOP_GAP)
+    end
+    local forward = grows == "right"
+    local start = forward and text:GetLeft() or text:GetRight()
+    local edge = (forward == bar) and target:GetRight() or target:GetLeft()
+    if type(start) ~= "number" or type(edge) ~= "number" then return nil end
+    return (edge * theirs - start * own) / own * (forward and 1 or -1) - Schema.TEXT_STOP_GAP
+end
+
+function Options:StopEditorTexts()
+    local components = self.editorComponents
+    if not components then return false end
+    local layout, profile = self:EditorDrawnLayout(), self:EditorProfileSettings()
+    local stops = self.editorStops or {}
+    self.editorStops = stops
+    for key in pairs(stops) do stops[key] = nil end
+    local changed = false
+    for key, component in pairs(components) do
+        local text = component.previewText
+        if text and text.SetWidth and text.GetLeft and component.GetEffectiveScale and self:EditorTextSize(key) then
+            local stop, grows = Schema.TextStop(layout, key, profile, self.editorAbsentFunction)
+            local holder = stop and components[stop]
+            local cap = 0
+            if holder and holder.GetEffectiveScale then
+                local bar = stop == layout[key].parent
+                local room = StopRoom(component, text, holder, not bar and holder.previewText or holder, bar, grows)
+                if room then
+                    stops[key] = { stop = stop, grows = grows, room = math.max(1, room) }
+                    if text.plateSmithStop then text:SetWidth(0) end
+                    local full = text:GetStringWidth() or 0
+                    if full > room then cap = math.max(1, math.floor(room)) end
+                end
+            end
+            if text.SetJustifyH then text:SetJustifyH(stops[key] and STOP_JUSTIFY[grows] or "CENTER") end
+            if cap == (text.plateSmithStop or 0) then
+                if text.plateSmithStop then text:SetWidth(cap) end
+            else
+                text:SetWidth(cap)
+                if cap > 0 and text.SetWordWrap then text:SetWordWrap(false) end
+                text.plateSmithStop = cap > 0 and cap or nil
+                changed = true
+            end
+        end
+    end
+    return changed
+end
+
+-- What the Inspector says under Stick to for a text kept inside its part: the part, the way it grows and what it
+-- stops at ("Stays inside Health bar · grows → · stops at Value 4"); for a text stuck to an edge but not kept in (it
+-- sits outside the part), nothing. nil when key is no such text.
+function Options:EditorStopNote(key)
+    local stop = key and self.editorStops and self.editorStops[key]
+    local position = stop and self.editorLayout and self.editorLayout[key]
+    if not position then return nil end
+    local parent = self:EditorNodeLabel(position.parent)
+    if stop.grows == "both" then
+        return string.format(L["Stays inside %s, centred. Free lets it run past."], parent)
+    end
+    local arrow = stop.grows == "right" and L["grows right"] or L["grows left"]
+    if stop.stop == position.parent then
+        return string.format(L["Stays inside %s: %s, cut short at its end. Free lets it run past."], parent, arrow)
+    end
+    return string.format(L["Stays inside %s: %s, cut short before %s. Free lets it run past."], parent, arrow,
+        self:EditorNodeLabel(stop.stop))
+end
+
+-- The selected text's room on the preview (self.editorStops): a dashed line under it from where it starts to where it
+-- stops, a tick at each stop and an arrow the way it grows, in the selection's gold. Hidden for anything else.
+local GUIDE_COLOUR = { 1, 0.80, 0.16, 0.9 }
+function Options:UpdateEditorStopGuide()
+    local key = self.selectedComponent
+    local stop = key and self.editorStops and self.editorStops[key]
+    local component = stop and self.editorComponents and self.editorComponents[key]
+    local text = component and component.previewText
+    local guide = self.editorStopGuide
+    if not text then
+        if guide then guide:Hide() end
+        return
+    end
+    if not guide then
+        guide = CreateFrame("Frame", nil, component)
+        if guide.EnableMouse then guide:EnableMouse(false) end
+        guide.line = guide:CreateTexture(nil, "OVERLAY")
+        guide.line:SetTexture(GHOST.h, "REPEAT", "REPEAT")
+        guide.ticks = { guide:CreateTexture(nil, "OVERLAY"), guide:CreateTexture(nil, "OVERLAY") }
+        guide.arrow = guide:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        for _, tick in ipairs(guide.ticks) do tick:SetColorTexture(GUIDE_COLOUR[1], GUIDE_COLOUR[2], GUIDE_COLOUR[3], 1) end
+        guide.line:SetVertexColor(GUIDE_COLOUR[1], GUIDE_COLOUR[2], GUIDE_COLOUR[3], 1)
+        guide.arrow:SetTextColor(GUIDE_COLOUR[1], GUIDE_COLOUR[2], GUIDE_COLOUR[3])
+        self.editorStopGuide = guide
+    end
+    guide:SetParent(component)
+    guide:SetAlpha(GUIDE_COLOUR[4])
+    if guide.SetFrameLevel and component.GetFrameLevel then guide:SetFrameLevel(component:GetFrameLevel() + 2) end
+    local room, grows = stop.room, stop.grows
+    local point = grows == "right" and "LEFT" or grows == "left" and "RIGHT" or ""
+    guide:ClearAllPoints()
+    guide:SetPoint("TOP" .. point, text, "BOTTOM" .. point, 0, -2)
+    guide:SetSize(room, 7)
+    guide.line:ClearAllPoints()
+    guide.line:SetPoint("LEFT", guide, "LEFT", 0, 0)
+    guide.line:SetSize(room, 1)
+    guide.line:SetTexCoord(0, room / GHOST.period, 0, 1)
+    local ticks = guide.ticks
+    ticks[1]:ClearAllPoints()
+    ticks[1]:SetSize(1, 7)
+    ticks[2]:ClearAllPoints()
+    ticks[2]:SetSize(1, 7)
+    guide.arrow:ClearAllPoints()
+    if grows == "both" then
+        ticks[1]:SetPoint("LEFT", guide, "LEFT", 0, 0)
+        ticks[2]:SetPoint("RIGHT", guide, "RIGHT", 0, 0)
+        ticks[2]:Show()
+        guide.arrow:SetText("< >")
+        guide.arrow:SetPoint("CENTER", guide, "CENTER", 0, 0)
+    else
+        local far = grows == "right" and "RIGHT" or "LEFT"
+        ticks[1]:SetPoint(far, guide, far, 0, 0)
+        ticks[2]:Hide()
+        guide.arrow:SetText(grows == "right" and ">" or "<")
+        guide.arrow:SetPoint(far, guide, far, grows == "right" and -3 or 3, 0)
+    end
+    ticks[1]:Show()
+    guide:Show()
+end
+
 -- Every component is let go first, then placed parents first: a part is only ever anchored to one
 -- already placed for this layout, never to one still anchored to it from the last layout (a
 -- profile or plate type that pins them the other way round), which the client refuses.
@@ -3429,7 +3570,12 @@ function Options:RefreshEditorLayout()
     end
     table.sort(order, function(left, right) return depthScratch[left] < depthScratch[right] end)
     for _, key in ipairs(order) do self:PositionEditorComponent(key) end
+    -- A text cut short where it stops (StopEditorTexts) is placed again, and what is pinned to it with it.
+    if self:StopEditorTexts() then
+        for _, key in ipairs(order) do self:PositionEditorComponent(key) end
+    end
     self:PlaceEditorBackdrop()
+    self:UpdateEditorStopGuide()
     -- A selected group's box is measured from its members, so it follows every change.
     if self.editorSelectedGroup and not self.selectedComponent then self:UpdateEditorSelectionHandles() end
 end

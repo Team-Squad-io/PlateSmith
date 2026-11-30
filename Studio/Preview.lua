@@ -640,8 +640,12 @@ local SAMPLE_FACTS = {
         return nil
     end,
     ClassFile = function(samples) return Options.SampleClassFile(samples) end,
-    Neutral = function(samples)
-        return samples["unit.neutral"] == true or (samples["unit.hostile"] ~= true and samples["unit.friendly"] ~= true)
+    -- Neutral (4) when Test values say so or name neither side; hostile 2, friendly 5.
+    Reaction = function(samples)
+        if samples["unit.neutral"] == true or (samples["unit.hostile"] ~= true and samples["unit.friendly"] ~= true) then
+            return 4
+        end
+        return samples["unit.hostile"] == true and 2 or 5
     end,
 }
 

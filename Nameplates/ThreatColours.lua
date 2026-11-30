@@ -212,11 +212,26 @@ end
 -- The state a plate's record says, from the facts its threat text is coloured by (ThreatText.Facts:
 -- isTanking, else the threat status, else the scaled percent, else the mob's own readable target;
 -- the threat service's kept read for its hold included). nil while unknown.
+-- Whether the record keeps another tank's protected "holding it" answer (FoldHolders: after yours when
+-- yours is kept too, holdFlagsHaveSelf; else from the first).
+local function OtherTankFlag(info)
+    local states, count = info.holdFlagStates, info.holdFlagCount
+    if type(states) ~= "table" or type(info.holdFlags) ~= "table" or type(count) ~= "number" then return false end
+    for index = info.holdFlagsHaveSelf == true and 2 or 1, count do
+        if states[index] == "TANK" then return true end
+    end
+    return false
+end
+
 local function PlateState(tank, info)
     plateInfo = info
     local ok, state = pcall(ThreatColours.State, tank, PlateFact)
     plateInfo = nil
     if not ok then return nil end
+    -- A tank's "someone else has it" while who that is stays unknown (offtank) and another tank's answer is
+    -- protected (raids and dungeons, your own threat readable): it may be that tank's, so no state here and
+    -- FoldForPlate picks inside the client (the maintainer's 2026-11-28 report: red, not the off-tank colour).
+    if tank and state == "other" and FACTS.offtank(info) == nil and OtherTankFlag(info) then return nil end
     return state
 end
 ThreatColours.PlateState = PlateState
@@ -252,12 +267,15 @@ end
 -- you hold the mob, else tank* when another tank's says they do (only withTank), else other*. Any
 -- colour may itself be protected (one picked before); Lua never branches on an answer. True and
 -- r, g, b (protected: for a setter only), else false (no answer of your own, or no sink).
+-- Without an answer of your own but with your readable "not holding it", withTank picks between the
+-- other tanks' answers (tank*) and other* alone.
 function ThreatColours.PickByHolder(info, youR, youG, youB, withTank, tankR, tankG, tankB, otherR, otherG, otherB)
-    if not HasOwnAnswer(info) then return false end
+    local own = HasOwnAnswer(info)
+    if not own and not (withTank and FACTS.holding(info) == false and OtherTankFlag(info)) then return false end
     local flags, states = info.holdFlags, info.holdFlagStates
     local r, g, b = otherR, otherG, otherB
     if withTank and type(states) == "table" then
-        for index = 2, info.holdFlagCount do
+        for index = own and 2 or 1, info.holdFlagCount do
             if states[index] == "TANK" then
                 local ok
                 ok, r, g, b = Secret.PickColour(flags[index], tankR, tankG, tankB, r, g, b)
@@ -265,6 +283,7 @@ function ThreatColours.PickByHolder(info, youR, youG, youB, withTank, tankR, tan
             end
         end
     end
+    if not own then return true, r, g, b end
     return Secret.PickColour(flags[1], youR, youG, youB, r, g, b)
 end
 local PickByHolder = ThreatColours.PickByHolder
@@ -347,15 +366,6 @@ local function HoldsIn(tree, read)
     return nil
 end
 
-local function HasOtherTank(info)
-    local states = info.holdFlagStates
-    if type(states) ~= "table" then return false end
-    for index = 2, info.holdFlagCount do
-        if states[index] == "TANK" then return true end
-    end
-    return false
-end
-
 -- The rule's colour where it holds, else the colour under it.
 local function Either(holds, colour, r, g, b)
     if holds then return colour.r, colour.g, colour.b end
@@ -377,7 +387,7 @@ end
 function ThreatColours.FoldRules(data, list, from, read, r, g, b)
     local info, Template = data.threatInfo, PS.Template
     local reads = BindWorlds(data, info, read)
-    local tanks, folded = HasOtherTank(info), false
+    local tanks, folded = OtherTankFlag(info), false
     for index = from, #list do
         local rule = list[index]
         local colour, when = rule.colour, rule.when

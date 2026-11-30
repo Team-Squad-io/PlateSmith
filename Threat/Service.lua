@@ -1331,6 +1331,7 @@ end
 function ThreatService:SetHolder(record, member, kept)
     if not kept then
         record.lastHolderUnit, record.lastHolderAt, record.lastHolderSerial = member.unit, Now(), record.serial
+        record.holderLeftAt = nil
     end
     record.targetName, record.targetUnit = member.name, member.unit
     -- Whether the holder is you, from its roster entry (targetUnit is "raidN" for you in a raid); nil
@@ -1465,6 +1466,29 @@ function ThreatService:HoldWithoutTarget(record)
     if record.holdFlagCount == 0 and complete then SetHold(record, "LOOSE", L["No target"]) end
 end
 
+-- How long a mob's target may name someone else, while your own threat on it cannot say, before the hold
+-- leaves you: a mob casting at another member turns to them for the cast and back (the maintainer's
+-- 2026-11-28 report: plates red for a moment while still holding).
+local HOLD_CONFIRM = 1
+
+-- Whether you stay the holder a moment longer (HOLD_CONFIRM, from the first read naming someone else, member
+-- or outside the group): the mob's target named you last, and nothing readable of your own threat on it says
+-- otherwise (no entry, isTanking, the threat status, the percent).
+function ThreatService:KeepsYouHolding(record, member)
+    local player = self.playerRosterIndex and self.rosterPool[self.playerRosterIndex]
+    if not player or member == player or record.lastHolderUnit ~= player.unit or record.lastHolderSerial ~= record.serial
+        or record.playerThreatNoEntry == true or record.tanking ~= nil or type(record.status) == "number"
+        or type(record.percent) == "number" then
+        return false
+    end
+    local now = Now()
+    record.holderLeftAt = record.holderLeftAt or now
+    if now - record.holderLeftAt >= HOLD_CONFIRM then return false end
+    self:SetHolder(record, player, true)
+    record.holdFromTarget = true
+    return true
+end
+
 function ThreatService:FindTarget(record)
     -- Whether the holder was named by the mob's own (readable) target, not inferred.
     record.holdFromTarget = false
@@ -1483,6 +1507,7 @@ function ThreatService:FindTarget(record)
     end
     if exists == true then
         local member, known = self:FindHolder(targetUnit)
+        if (member or known) and self:KeepsYouHolding(record, member) then return end
         if member then
             self:SetHolder(record, member)
             record.holdFromTarget = true
@@ -2130,6 +2155,8 @@ function ThreatService:KeepBorrowedLead(record)
     -- reads one, so a gap seen while targeting stays (marked "~") after the target moves on.
     if source ~= "nameplate" and type(record.lead) == "number" then
         record.keptLead, record.keptLeadKind, record.keptPercent = record.lead, record.leadKind, record.percent
+        -- Your raw threat with it (readable or nil): a kept tank lead's runner-up share (ThreatText.RunnerUpShare).
+        record.keptRaw = type(record.rawThreat) == "number" and record.rawThreat or nil
         record.keptTanking, record.keptStatus = record.tanking, record.status
         record.keptAt, record.keptSerial = Now(), record.serial
         record.leadKept = false
@@ -2143,7 +2170,7 @@ function ThreatService:KeepBorrowedLead(record)
     -- the percent, which would show as live) for the same hold, so the hold state and threat colours
     -- stay with it; a kept gap still held is not replaced.
     if source ~= "nameplate" and type(record.tanking) == "boolean" and not (fresh and record.keptLead ~= nil) then
-        record.keptLead, record.keptLeadKind, record.keptPercent = nil, nil, nil
+        record.keptLead, record.keptLeadKind, record.keptPercent, record.keptRaw = nil, nil, nil, nil
         record.keptTanking, record.keptStatus = record.tanking, record.status
         record.keptAt, record.keptSerial = Now(), record.serial
         record.leadKept = false
@@ -2159,7 +2186,22 @@ function ThreatService:KeepBorrowedLead(record)
         if record.status == nil then record.status = record.keptStatus end
     elseif record.keptAt ~= nil and not fresh then
         record.keptLead, record.keptLeadKind, record.keptPercent, record.keptAt, record.keptSerial = nil, nil, nil, nil, nil
+        record.keptRaw = nil
         record.keptTanking, record.keptStatus = nil, nil
+    end
+end
+
+-- The last tank lead read live or kept, with your raw threat beside it, for as long as you hold the same mob:
+-- once the kept gap's hold is over the threat text still shows how far ahead you were (marked last-seen,
+-- ThreatText.HoldPercent) instead of the game's 100% (maintainer, 2026-11-20: "should remain on what it was").
+-- Dropped when a read says you no longer hold it, or the plate shows another mob.
+function ThreatService:KeepHeldLead(record)
+    local raw = record.leadKept and record.keptRaw or record.rawThreat
+    if record.leadKind == "tank" and type(record.lead) == "number" and type(raw) == "number" then
+        record.heldLead, record.heldRaw, record.heldSerial = record.lead, raw, record.serial
+    elseif record.heldSerial ~= nil and (record.heldSerial ~= record.serial or record.tanking == false
+        or record.leadKind == "pull" or record.playerThreatNoEntry == true) then
+        record.heldLead, record.heldRaw, record.heldSerial = nil, nil, nil
     end
 end
 
@@ -2299,6 +2341,7 @@ function ThreatService:RefreshRecord(record)
     local tokenStat = experimentalTokens[record.threatMobSource]
     if tokenStat then tokenStat.reads, tokenStat.last = tokenStat.reads + 1, record.differentialState or "unavailable" end
     self:KeepBorrowedLead(record)
+    self:KeepHeldLead(record)
     if record.threatMobSource == "mouseover" then self:NoteMouseoverRead(record) end
     self:ReadEnemyName(record)
     if self.groupThreatWanted and record.threatMobSource == "target" then self:RequestGroupThreat(record) end
@@ -2378,7 +2421,9 @@ function ThreatService:TrackEnemy(unit, root)
     record.tankingOpaque, record.hasOpaqueTanking = nil, false
     ClearHoldFlags(record)
     record.keptLead, record.keptLeadKind, record.keptPercent, record.keptAt, record.keptSerial = nil, nil, nil, nil, nil
+    record.keptRaw = nil
     record.keptTanking, record.keptStatus = nil, nil
+    record.heldLead, record.heldRaw, record.heldSerial = nil, nil, nil
     record.leadKept = false
     record.leadKind = nil
     record.outsideHolderThreat, record.holdFromTarget = nil, false

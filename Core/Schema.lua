@@ -5,7 +5,7 @@ local Table = assert(PS.Table, "PlateSmith Table missing")
 local Media = assert(PS.Media, "PlateSmith Media missing")
 
 local defaults = {
-    schemaVersion = 37,
+    schemaVersion = 38,
     enabled = true,
     mode = "auto",       -- auto, own, overlay
     -- Extras on Blizzard's plates (Schema's EXTRAS, Nameplates/Extras.lua), drawn while mode is overlay: quest markers,
@@ -69,6 +69,12 @@ local defaults = {
     colourByThreat = true, threatColourRole = "auto", threatColourSafeKeep = false,
     -- The target-of-target name hides while that unit targets you (it would say your name).
     targetNameHideSelf = true,
+    -- An interrupted cast stays on its bar a moment, saying "Interrupted" and who interrupted it (the game's
+    -- interruptedBy, Nameplates/CastInterrupt.lua). New profiles have it on; a saved one before it off (migration 37).
+    castInterruptedBy = true,
+    -- Players' roleplay names from Total RP 3 when it is installed (Nameplates/Roleplay.lua), in its colour where it
+    -- colours names; TRP3's own nameplate settings decide which units. New profiles on; a saved one off (migration 37).
+    roleplayNames = true,
     -- Blizzard's own plate names, drawn with its shared nameplate font objects (Nameplates/NativeFonts.lua):
     -- readable outdoors (nativeNameFont), and the opt-in chosen font where blizzardNameFontScope says.
     nativeNameFont = true,
@@ -109,6 +115,10 @@ local defaults = {
     threatPalette = "auto", -- auto (follows the colorblindMode CVar), standard, colourblind
     -- The plates' threat text: gap (% and signed gap), gapOnly (the signed gap), percent, detailed (lead % and raw).
     threatTextFormat = "gap",
+    -- Its percent on a mob you hold: ahead (how far ahead of the next highest, 100 less their share of your
+    -- threat), share (their share), game (the game's own, 100 while you are the target) or signed (ahead as
+    -- +83%, and not holding it, how far short of pulling it you are, -20%). 1.4.3.
+    threatHoldPercent = "ahead",
     -- A gap read through a borrowed token (target, hover, focus...) is kept once it moves on: for
     -- threatKeptHold seconds ("until": while the same mob lives), dimmed, fading with age or grey
     -- (threatKeptStyle), with its age after it while threatKeptAge is on.
@@ -707,7 +717,7 @@ local booleanSettings = {
     "colourByThreat", "threatColourSafeKeep",
     "targetGlowPulse", "targetOffKeepsEdge", "targetGlowEven", "objectFadeUnable",
     "objectHoverCursor", "objectHoverTooltip", "corpsePlates",
-    "extrasQuest", "extrasTarget", "extrasLoose",
+    "extrasQuest", "extrasTarget", "extrasLoose", "castInterruptedBy", "roleplayNames",
 }
 local enumSettings = {
     mode = validModes, friendly = FRIENDLY.MODES, friendlyPlayers = FRIENDLY.MODES, friendlyNPCs = FRIENDLY.MODES,
@@ -720,6 +730,7 @@ local enumSettings = {
     namesOnlyCastText = { under = true, inside = true },
     threatSpotlightStyle = validThreatSpotlightStyles, threatPalette = validThreatPalettes,
     threatTextFormat = validThreatTextFormats, threatKeptHold = validThreatKeptHolds, threatKeptStyle = validThreatKeptStyles,
+    threatHoldPercent = { ahead = true, share = true, game = true, signed = true },
     blizzardNameFontScope = { instances = true, everywhere = true },
     blizzardNameFontOutline = { none = true, outline = true, thick = true },
     threatColourRole = THREAT_COLOURS.roles, targetGlowColourMode = validTargetGlowColourModes,
@@ -3136,6 +3147,13 @@ local settingsMigrations = {
         end
         settings.schemaVersion = 37
     end,
+    [37] = function(settings)
+        -- Who interrupted a cast, and Total RP 3's roleplay names, are new (1.4.3): on for new profiles, off for a saved
+        -- one (its plates draw as before; Studio's Cast bar and Name parts turn them on).
+        if settings.castInterruptedBy == nil then settings.castInterruptedBy = false end
+        if settings.roleplayNames == nil then settings.roleplayNames = false end
+        settings.schemaVersion = 38
+    end,
 }
 
 local function MigrateSettings(settings)
@@ -4091,3 +4109,94 @@ function PS.ProfileSchema.TOTEMS.Layout(layout, keepName, icons)
     return result
 end
 PS.ProfileSchema.PETS.Layout = PS.ProfileSchema.TOTEMS.Layout
+
+-- Text kept inside the part it is stuck in: a text part stuck to an edge of a bar (or of a box or image fitted over a
+-- bar) with its offset back into it starts inside and is kept there, cut short ("...") rather than running past the
+-- part's end or under the part next along it. Stuck Right with x below 0 (Left with x above 0) it grows towards the
+-- other end ("right", "left") and stops at the nearest part on the same parent and line ahead of where it starts (a
+-- placed part by its centre, a pinned one by its facing edge), else at the far end; stuck Top with y below 0 (Bottom,
+-- y above 0) it is centred, so it is kept inside both ends ("both"). Returns the part it stops at (its parent, or that
+-- part), the way it grows and that part's height on the parent (y in the parent's units; 0 for the parent); nil when
+-- key is not such a text. Not counted: a turned-off part, one riding a bar's fill (it moves), a box or image fitted
+-- over the parent (it covers all of it) and a custom part with nothing to show (the plates do not make it); in a
+-- stacked parent only its ends stop it. A Free part (not stuck) is never kept: Free lets a text run past. Level is
+-- left out (at most three characters, in a box of its own width: StyleBox.MinWidth). The plates (Placement's
+-- StopText) and Studio's preview (StopEditorTexts) both keep texts in through this. (Fields, not main chunk locals.)
+PS.ProfileSchema.TEXT_STOP_GAP = 3
+PS.ProfileSchema.TEXT_STOP_BARS = { health = "width", power = "powerWidth", cast = "castWidth" }
+PS.ProfileSchema.TEXT_STOP_TEXTS = { name = true, guild = true, targetName = true, threat = true, tagged = true,
+    statusText = true }
+
+-- The width of the part a text is kept inside, in that part's units: a bar's from the profile; a box or image fitted
+-- over a bar, the bar's and its outset at the two parts' drawn scales (as Placement's PlaceFitted sizes it). nil for
+-- any other part.
+function PS.ProfileSchema.TextStopWidth(layout, parentKey, profile, slots)
+    local bars = PS.ProfileSchema.TEXT_STOP_BARS
+    if bars[parentKey] then return tonumber(profile[bars[parentKey]]) or tonumber(profile.width) end
+    local slot, entry = slots[parentKey], layout[parentKey]
+    local barKey = type(entry) == "table" and entry.parent
+    if not (type(slot) == "table" and slot.fit and (slot.kind == "icon" or slot.kind == "box") and bars[barKey]
+        and type(layout[barKey]) == "table") then
+        return nil
+    end
+    local barWidth, own = tonumber(profile[bars[barKey]]) or tonumber(profile.width), DrawnScale(layout, parentKey)
+    if not barWidth or own <= 0 then return nil end
+    return (barWidth + 2 * (tonumber(slot.outset) or 0)) * DrawnScale(layout, barKey) / own
+end
+
+function PS.ProfileSchema.TextStop(layout, key, profile, absent)
+    local position = type(layout) == "table" and layout[key]
+    if type(position) ~= "table" or type(profile) ~= "table" then return nil end
+    local slots = type(profile.valueSlots) == "table" and profile.valueSlots or {}
+    local own = slots[key]
+    if not (PS.ProfileSchema.TEXT_STOP_TEXTS[key] or (type(own) == "table" and not own.kind)) then return nil end
+    local attach, x, y = position.attach, tonumber(position.x) or 0, tonumber(position.y) or 0
+    local grows
+    if attach == "right" and x < 0 then
+        grows = "right"
+    elseif attach == "left" and x > 0 then
+        grows = "left"
+    elseif (attach == "top" and y < 0) or (attach == "bottom" and y > 0) then
+        grows = "both"
+    else
+        return nil
+    end
+    local parentKey = position.parent
+    local parent = layout[parentKey]
+    if type(parent) ~= "table" or TurnedOff(parent) or PinTarget(layout, key, absent) ~= parentKey then return nil end
+    local width = PS.ProfileSchema.TextStopWidth(layout, parentKey, profile, slots)
+    if not width or width <= 0 then return nil end
+    if grows == "both" then
+        if math.abs(x) * 2 >= width then return nil end
+        return parentKey, grows, 0
+    end
+    -- Measured from the parent's left end, in its units.
+    local start = grows == "right" and width + x or x
+    if start <= 0 or start >= width then return nil end
+    local stop, stopY, nearest = parentKey, 0, nil
+    if parent.stack then return stop, grows, stopY end
+    local sign = grows == "right" and 1 or -1
+    local line = tonumber(profile.nameFontSize) or 12
+    for other, entry in pairs(layout) do
+        local slot = slots[other]
+        if other ~= key and type(entry) == "table" and entry.parent == parentKey and not TurnedOff(entry) and not entry.fill
+            and not (type(slot) == "table" and (slot.source == nil or slot.source == "off"
+                or slot.fit and (slot.kind == "icon" or slot.kind == "box"))) then
+            local otherY = tonumber(entry.y) or 0
+            local ox, at = tonumber(entry.x) or 0, nil
+            if entry.attach == "right" then
+                at = width + ox
+            elseif entry.attach == "left" then
+                at = ox
+            elseif entry.attach == nil then
+                at = width / 2 + ox
+            end
+            local ahead = at and (at - start) * sign
+            if ahead and ahead > 0 and at > 0 and at < width and math.abs(otherY - y) < line
+                and (not nearest or ahead < nearest) then
+                stop, stopY, nearest = other, otherY, ahead
+            end
+        end
+    end
+    return stop, grows, stopY
+end

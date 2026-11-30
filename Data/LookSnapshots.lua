@@ -4,68 +4,138 @@
 local _, PS = ...
 
 PS.LookSnapshots = {
-    current = 2,
+    current = 4,
     [1] = {
         blizzard = {
             [=[{"profiles":{"enemy":{"!removed":["nameColour"],"rules":{"cast":[{"colour":"9e9e9e","set":"colour","when":"casting and n]=],
-            [=[ot interruptible"}],"name":[{"colour":"ffebe0","set":"colour","when":""}]}},"friendlyNPC":{"rules":{"cast":[{"colour":"9]=],
-            [=[e9e9e","set":"colour","when":"casting and not interruptible"}]}},"friendlyPlayer":{"!removed":["nameClassColour","nameCo]=],
-            [=[lour"],"rules":{"cast":[{"colour":"9e9e9e","set":"colour","when":"casting and not interruptible"}],"name":[{"colour":"ff]=],
-            [=[ffff","set":"colour","when":"not pvp"}]}},"object":{"layout":{"!removed":["range"],"actionIcon":{"parent":"name","x":4},]=],
-            [=["quest":{"x":-7}},"nameFontSize":12,"styles":{"!removed":["statusText"],"backdrop":{"!removed":["backdropParts","border"]=],
-            [=[,"boxShape"],"boxBorder":{"a":1,"b":0.75,"g":0.75,"r":0.75},"boxColour":{"a":0.9,"b":0.19,"g":0.09,"r":0.09},"padding":5]=],
-            [=[},"name":{"outline":"none","shadow":true}}}},"settings":{"!removed":["threatColourName"]}}]=],
+            [=[ot interruptible"}],"level":[{"colour":"ffd100","set":"colour","when":""}],"name":[{"colour":"ffebe0","set":"colour","wh]=],
+            [=[en":""}]},"styles":{"level":{"!removed":["levelColour"]}}},"friendlyNPC":{"healthColour":"40d940","healthColourMode":"cu]=],
+            [=[stom","rules":{"cast":[{"colour":"9e9e9e","set":"colour","when":"casting and not interruptible"}],"level":[{"colour":"ff]=],
+            [=[d100","set":"colour","when":""}]},"styles":{"level":{"!removed":["levelColour"]}}},"friendlyPlayer":{"!removed":["nameCl]=],
+            [=[assColour","nameColour"],"rules":{"cast":[{"colour":"9e9e9e","set":"colour","when":"casting and not interruptible"}],"le]=],
+            [=[vel":[{"colour":"ffd100","set":"colour","when":""}],"name":[{"colour":"ffffff","set":"colour","when":"not pvp"}]},"style]=],
+            [=[s":{"level":{"!removed":["levelColour"]}}},"object":{"layout":{"!removed":["range"],"actionIcon":{"parent":"name","x":4}]=],
+            [=[,"quest":{"x":-7}},"nameFontSize":12,"styles":{"!removed":["statusText"],"backdrop":{"!removed":["backdropParts","border]=],
+            [=[","boxShape"],"boxBorder":{"a":1,"b":0.75,"g":0.75,"r":0.75},"boxColour":{"a":0.9,"b":0.19,"g":0.09,"r":0.09},"padding":]=],
+            [=[5},"name":{"outline":"none","shadow":true}}}},"settings":{"!removed":["castInterruptedBy","roleplayNames","threatColourN]=],
+            [=[ame"]}}]=],
         },
         bold = {
             [=[{"profiles":{"enemy":{"!removed":["nameColour"],"rules":{"name":[{"colour":"ffebe0","set":"colour","when":""}]}},"object]=],
             [=[":{"layout":{"!removed":["range"],"actionIcon":{"parent":"name","x":4},"quest":{"x":-6}},"nameFontSize":14,"styles":{"!r]=],
             [=[emoved":["statusText"],"backdrop":{"!removed":["backdropParts","border"],"boxBorder":{"b":0.2,"g":0.7,"r":0.9},"boxColou]=],
-            [=[r":{"b":0,"g":0,"r":0},"padding":4}}}},"settings":{"!removed":["threatColourName"]}}]=],
+            [=[r":{"b":0,"g":0,"r":0},"padding":4}}}},"settings":{"!removed":["castInterruptedBy","roleplayNames","threatColourName"]}}]=],
         },
         classic = {
             [=[{"profiles":{"enemy":{"!removed":["nameColour"],"rules":{"name":[{"colour":"ffebe0","set":"colour","when":""}]}},"object]=],
             [=[":{"layout":{"!removed":["range"],"actionIcon":{"parent":"name","x":4},"quest":{"x":-6}},"nameFontSize":14,"styles":{"!r]=],
             [=[emoved":["statusText"],"backdrop":{"!removed":["backdropParts","border"],"boxBorder":{"b":0.3,"g":0.3,"r":0.3},"boxColou]=],
-            [=[r":{"b":0,"g":0,"r":0},"padding":4}}}},"settings":{"!removed":["threatColourName"]}}]=],
+            [=[r":{"b":0,"g":0,"r":0},"padding":4}}}},"settings":{"!removed":["castInterruptedBy","roleplayNames","threatColourName"]}}]=],
         },
         dungeon = {
             [=[{"profiles":{"enemy":{"!removed":["nameColour"],"rules":{"cast":[{"colour":"f2ad29","set":"colour","when":"casting and i]=],
             [=[nterruptible"},{"colour":"8c8c8c","set":"colour","when":"casting and not interruptible"}],"name":[{"colour":"ffebe0","se]=],
             [=[t":"colour","when":""}]}},"object":{"layout":{"!removed":["range"],"actionIcon":{"parent":"name","x":4}},"styles":{"!rem]=],
             [=[oved":["statusText"],"backdrop":{"!removed":["backdropParts","border"],"boxColour":{"a":0.9,"b":0.05,"g":0.05,"r":0.05}}]=],
-            [=[}}},"settings":{"!removed":["threatColourName"]}}]=],
+            [=[}}},"settings":{"!removed":["castInterruptedBy","roleplayNames","threatColourName"]}}]=],
         },
         healer = {
             [=[{"profiles":{"enemy":{"!removed":["nameColour"],"rules":{"health":[{"alpha":0.5,"set":"alpha","when":"hastarget and not ]=],
             [=[targeted"}],"name":[{"colour":"ffebe0","set":"colour","when":""},{"alpha":0.5,"set":"alpha","when":"hastarget and not ta]=],
             [=[rgeted"}]}},"object":{"layout":{"!removed":["range"],"actionIcon":{"parent":"name","x":4},"quest":{"x":-6}},"nameFontSiz]=],
             [=[e":12,"styles":{"backdrop":{"!removed":["backdropParts"],"boxBorder":{"a":1,"b":0.35,"g":0.55,"r":0.35},"boxColour":{"a"]=],
-            [=[:0.8,"b":0.04,"g":0.05,"r":0.03},"padding":4},"name":{"font":"friz","outline":"outline"}}}},"settings":{"!removed":["thr]=],
-            [=[eatColourName"]}}]=],
+            [=[:0.8,"b":0.04,"g":0.05,"r":0.03},"padding":4},"name":{"font":"friz","outline":"outline"}}}},"settings":{"!removed":["cas]=],
+            [=[tInterruptedBy","roleplayNames","threatColourName"]}}]=],
         },
         minimal = {
             [=[{"profiles":{"enemy":{"!removed":["nameColour"],"rules":{"name":[{"colour":"ffebe0","set":"colour","when":""}]}},"object]=],
             [=[":{"layout":{"!removed":["range"],"actionIcon":{"parent":"name","x":4}},"nameFontSize":12,"styles":{"!removed":["statusT]=],
-            [=[ext"],"backdrop":{"!removed":["backdropParts"]}}}},"settings":{"!removed":["threatColourName"]}}]=],
+            [=[ext"],"backdrop":{"!removed":["backdropParts"]}}}},"settings":{"!removed":["castInterruptedBy","roleplayNames","threatCo]=],
+            [=[lourName"]}}]=],
         },
         platesmith = {
             [=[{"profiles":{"enemy":{"!removed":["nameColour"],"rules":{"name":[{"colour":"ffebe0","set":"colour","when":""}]}},"object]=],
             [=[":{"layout":{"!removed":["range"],"actionIcon":{"parent":"name","x":4},"quest":{"x":-7}},"nameFontSize":13,"styles":{"!r]=],
             [=[emoved":["statusText"],"backdrop":{"!removed":["backdropParts"],"boxColour":{"a":0.85,"g":0.03,"r":0.03},"padding":5}}}}]=],
-            [=[,"settings":{"!removed":["threatColourName"]}}]=],
+            [=[,"settings":{"!removed":["castInterruptedBy","roleplayNames","threatColourName"]}}]=],
         },
         sleek = {
             [=[{"profiles":{"enemy":{"!removed":["nameColour"],"rules":{"name":[{"colour":"ffebe0","set":"colour","when":""}]}},"object]=],
             [=[":{"layout":{"!removed":["range"],"actionIcon":{"parent":"name","x":4},"quest":{"x":-6}},"nameFontSize":11,"styles":{"!r]=],
-            [=[emoved":["statusText"],"backdrop":{"!removed":["backdropParts","border"],"padding":4}}}},"settings":{"!removed":["threat]=],
-            [=[ColourName"]}}]=],
+            [=[emoved":["statusText"],"backdrop":{"!removed":["backdropParts","border"],"padding":4}}}},"settings":{"!removed":["castIn]=],
+            [=[terruptedBy","roleplayNames","threatColourName"]}}]=],
         },
         tank = {
             [=[{"profiles":{"enemy":{"!removed":["nameColour"],"rules":{"name":[{"colour":"ffebe0","set":"colour","when":""}]}},"object]=],
             [=[":{"layout":{"!removed":["range"],"actionIcon":{"parent":"name","x":4},"quest":{"x":-6}},"nameFontSize":13,"styles":{"!r]=],
             [=[emoved":["statusText"],"backdrop":{"!removed":["backdropParts","border"],"boxBorder":{"b":0.1,"g":0.1,"r":0.35},"boxColo]=],
             [=[ur":{"a":0.85,"b":0.03,"g":0.03,"r":0.04},"padding":4},"name":{"font":"friz","outline":"outline"}}}},"settings":{"!remov]=],
-            [=[ed":["threatColourName"]}}]=],
+            [=[ed":["castInterruptedBy","roleplayNames","threatColourName"]}}]=],
+        },
+    },
+    [2] = {
+        blizzard = {
+            [=[{"profiles":{"enemy":{"rules":{"level":[{"colour":"ffd100","set":"colour","when":""}]},"styles":{"level":{"!removed":["l]=],
+            [=[evelColour"]}}},"friendlyNPC":{"healthColour":"40d940","healthColourMode":"custom","rules":{"level":[{"colour":"ffd100",]=],
+            [=["set":"colour","when":""}]},"styles":{"level":{"!removed":["levelColour"]}}},"friendlyPlayer":{"rules":{"level":[{"colou]=],
+            [=[r":"ffd100","set":"colour","when":""}]},"styles":{"level":{"!removed":["levelColour"]}}}},"settings":{"!removed":["castI]=],
+            [=[nterruptedBy","roleplayNames"]}}]=],
+        },
+        bold = {
+            [=[{"settings":{"!removed":["castInterruptedBy","roleplayNames"]}}]=],
+        },
+        classic = {
+            [=[{"settings":{"!removed":["castInterruptedBy","roleplayNames"]}}]=],
+        },
+        dungeon = {
+            [=[{"settings":{"!removed":["castInterruptedBy","roleplayNames"]}}]=],
+        },
+        healer = {
+            [=[{"settings":{"!removed":["castInterruptedBy","roleplayNames"]}}]=],
+        },
+        minimal = {
+            [=[{"settings":{"!removed":["castInterruptedBy","roleplayNames"]}}]=],
+        },
+        platesmith = {
+            [=[{"settings":{"!removed":["castInterruptedBy","roleplayNames"]}}]=],
+        },
+        sleek = {
+            [=[{"settings":{"!removed":["castInterruptedBy","roleplayNames"]}}]=],
+        },
+        tank = {
+            [=[{"settings":{"!removed":["castInterruptedBy","roleplayNames"]}}]=],
+        },
+    },
+    [3] = {
+        blizzard = {
+            [=[{"profiles":{"enemy":{"rules":{"level":[{"colour":"ffd100","set":"colour","when":""}]},"styles":{"level":{"!removed":["l]=],
+            [=[evelColour"]}}},"friendlyNPC":{"rules":{"level":[{"colour":"ffd100","set":"colour","when":""}]},"styles":{"level":{"!rem]=],
+            [=[oved":["levelColour"]}}},"friendlyPlayer":{"rules":{"level":[{"colour":"ffd100","set":"colour","when":""}]},"styles":{"l]=],
+            [=[evel":{"!removed":["levelColour"]}}}}}]=],
+        },
+        bold = {
+            [=[{}]=],
+        },
+        classic = {
+            [=[{}]=],
+        },
+        dungeon = {
+            [=[{}]=],
+        },
+        healer = {
+            [=[{}]=],
+        },
+        minimal = {
+            [=[{}]=],
+        },
+        platesmith = {
+            [=[{}]=],
+        },
+        sleek = {
+            [=[{}]=],
+        },
+        tank = {
+            [=[{}]=],
         },
     },
 }

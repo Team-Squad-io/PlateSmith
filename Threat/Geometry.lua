@@ -20,6 +20,17 @@ Geometry.GAP_COLUMN_WIDTH = 200
 -- each within WINDOW_RANGES (the narrowest still fits its title and the GAP and THREAT columns).
 Geometry.MAX_WINDOWS = 5
 Geometry.WINDOW_RANGES = { width = { 240, 900 }, height = { 40, 1200 }, rowHeight = { 12, 30 }, alpha = { 0, 1 } }
+-- A window's Layer: the frame strata it draws in (from tinect's PR #4). Medium by default, windows saved before 1.4.3
+-- included, so the game's own panels (bags, map, character sheet) open over it as they do over other meters; Top is
+-- DIALOG, where every window drew before (over those panels, the reason for the option). LAYER_ORDER: the menu's order.
+Geometry.LAYERS = { low = "LOW", medium = "MEDIUM", high = "HIGH", top = "DIALOG" }
+Geometry.LAYER_ORDER = { "low", "medium", "high", "top" }
+Geometry.DEFAULT_LAYER = "medium"
+
+-- The frame strata for a window's layer (an unknown one: the default's).
+function Geometry.Strata(layer)
+    return Geometry.LAYERS[layer] or Geometry.LAYERS[Geometry.DEFAULT_LAYER]
+end
 
 function Geometry.Rect(left, top, width, height)
     return { left = left, bottom = top - height, right = left + width, top = top }

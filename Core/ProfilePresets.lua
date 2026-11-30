@@ -775,12 +775,13 @@ end
 -- health bar texture (the "modern" atlas) with an outlined name inside its left end, the level in
 -- Blizzard's own rounded level box right of the bar, a thin cast bar under it; friendly plates are full
 -- plates too (Blizzard's names sit in their bars), players in their class colour with the guild under, NPCs
--- in its friendly green. Its friendly names keep Blizzard's 12 pt (the other looks' friendly names follow
--- their Enemies' size: Friendly).
--- The Blizzard nameplate font throughout, but the Enemies' level (its card's Friz Quadrata).
+-- in the automatic colour (friendly green, neutral yellow, unfriendly orange: PlateColours.Base; LOOK_VERSION 3, a
+-- fixed green before, which drew an Unfriendly faction's NPCs green). Its friendly names keep Blizzard's 12 pt (the
+-- other looks' friendly names follow their Enemies' size: Friendly).
+-- The Blizzard nameplate font throughout, but the Enemies' level (its card's Friz Quadrata). The level in the game's
+-- colour for its level against yours (the Level's Colour: Difficulty), as Blizzard's level box (maintainer, 2026-11-26:
+-- a level 56 mob's box green for a level 60 player; LOOK_VERSION 4, a gold rule before).
 local BLIZZARD = { width = 166, height = 20, castHeight = 10, nameSize = 12, gap = 5,
-    friendlyGreen = { r = 0.25, g = 0.85, b = 0.25 },
-    levelColour = { r = 1, g = 0.82, b = 0 },
     uninterruptible = { r = 0.62, g = 0.62, b = 0.62 } }
 function BUILDERS.blizzard(settings)
     settings.font, settings.friendly = "default", "full"
@@ -814,14 +815,14 @@ function BUILDERS.blizzard(settings)
         end
         Style(profile, "name", { outline = "outline", shadow = false })
         -- The box as tall as the bar beside it, as Blizzard's (Height: Match its parent; Padding its sides).
-        Style(profile, "level", { box = true, boxShape = "rounded", boxHeight = "parent", padding = 3, outline = "outline" })
+        Style(profile, "level", { box = true, boxShape = "rounded", boxHeight = "parent", padding = 3, outline = "outline",
+            levelColour = "difficulty" })
         for _, bar in ipairs({ "health", "cast" }) do
             Style(profile, bar, { texture = "modern", border = 1, borderColour = { r = 0, g = 0, b = 0, a = 0.85 },
                 background = { r = 0.04, g = 0.04, b = 0.05, a = 0.85 } })
         end
         -- (The Enemies' name is the warm white of every look: Sketch.)
         if profileKey == "friendlyNPC" then AddOwnRules(profile, "name", { { when = "", set = "colour", colour = WHITE } }) end
-        AddOwnRules(profile, "level", { { when = "", set = "colour", colour = B.levelColour } })
         AddOwnRules(profile, "cast", { { when = "cast.active and cast.interruptible = false", set = "colour",
             colour = B.uninterruptible } })
     end)
@@ -835,14 +836,18 @@ function BUILDERS.blizzard(settings)
     settings.friendlyRelationshipColours, settings.friendlyPvpStyle = false, "both"
     local players = Profiles(settings).friendlyPlayer
     players.nameColour, players.nameClassColour = Table.DeepCopy(WHITE), false
-    local npcs = Profiles(settings).friendlyNPC
-    npcs.healthColourMode, npcs.healthColour = "custom", Table.DeepCopy(B.friendlyGreen)
     -- The Enemies: a 10 pt name 3 px inside the bar, the level box 6 px after the bar, 2 px each side of its digits,
     -- which are 10 pt as on the friendly plates (the box is the bar's height).
     local enemy = Profiles(settings).enemy
     Pin(enemy.layout, "name", "health", "right", 3 - B.width)
     Pin(enemy.layout, "level", "health", "right", B.gap + 1)
     Sketch(enemy, 10, 10)
+    -- Sketch's level gold is a rule set first, over the difficulty colour: it goes (LOOK_VERSION 4).
+    local levelRules = {}
+    for _, rule in ipairs(enemy.rules and enemy.rules.level or {}) do
+        if not (rule.when == "" and rule.set == "colour") then levelRules[#levelRules + 1] = rule end
+    end
+    if enemy.rules then enemy.rules.level = levelRules[1] and levelRules or nil end
     Style(enemy, "level", { padding = 2 })
     Quiet(enemy, 18, 14)
     PruneAll(settings, { "buffs" })
@@ -1001,8 +1006,10 @@ end
 -- the update (its Profile menu, a one-time What's new window). Each bump keeps the version's snapshot
 -- (tools/build-look-snapshots.py) and its notes (LOOK_NOTES; RELEASING.md). 2 (1.3.2): each look's Objects plate made
 -- from its Enemies plate, the Action icon outside the box; the Enemies' warm white name its own Colour, not a rule
--- (WarmName), and the Blizzard look's friendly players' white too.
-ProfilePresets.LOOK_VERSION = 2
+-- (WarmName), and the Blizzard look's friendly players' white too. 3 (1.4.3): the Blizzard look's Friendly NPCs' bars in
+-- the automatic colour, not a fixed green (maintainer, 2026-11-21: Timbermaw Hold's Unfriendly NPCs drew green). 4 (1.4.3):
+-- the Blizzard look's level in the difficulty colour (the Level's Colour), not a gold rule, as Blizzard's own level box.
+ProfilePresets.LOOK_VERSION = 4
 
 -- What each look version changed, in words for players (Studio's What's new window): LOOK_NOTES[version] = { all =
 -- { line, ... } for every look, [look id] = { line, ... } for one }. One short line each; every version from 2 has some.
@@ -1027,10 +1034,17 @@ ProfilePresets.LOOK_NOTES = {
         dungeon = { L["Cast bar colour rules use the clearer rule words; they work as before."] },
         healer = { L["Fade rules use the clearer rule words; they work as before."] },
     },
+    [3] = {
+        blizzard = { L["Friendly NPCs' bars: green, yellow when neutral, orange when unfriendly."] },
+    },
+    [4] = {
+        blizzard = { L["The level is coloured by difficulty, as Blizzard's own level box."] },
+    },
 }
 
--- Look id's notes for every version after from up to the latest, oldest first: { { version = n, lines = { ... } }, ... }
--- (the shared lines, then the look's own). Empty when from is the latest or later.
+-- Look id's notes for every version after from up to the latest that changed it, oldest first: { { version = n,
+-- lines = { ... } }, ... } (the shared lines, then the look's own). A version with no lines for the look (another
+-- look's change alone) is left out. Empty when from is the latest or later, or nothing since changed this look.
 function ProfilePresets.LookNotes(id, from)
     local notes = {}
     for version = math.max(1, tonumber(from) or 1) + 1, ProfilePresets.LOOK_VERSION do
@@ -1038,7 +1052,7 @@ function ProfilePresets.LookNotes(id, from)
         for _, group in ipairs({ kept.all or {}, kept[id] or {} }) do
             for _, line in ipairs(group) do lines[#lines + 1] = line end
         end
-        notes[#notes + 1] = { version = version, lines = lines }
+        if #lines > 0 then notes[#notes + 1] = { version = version, lines = lines } end
     end
     return notes
 end
@@ -1130,4 +1144,75 @@ function ProfilePresets.Snapshot(id, version)
         Patch(document, patch)
     end
     return PS.Json.Encode(document)
+end
+
+-- Bringing a profile made from look id's version from up to its latest, keeping the profile's own changes (Studio's
+-- look update; maintainer 2026-11-23: the whole-design import "removed my bits", a threat text they had added). The
+-- look's version from and its latest are each applied to a copy of the working settings by the normal import route
+-- (Blueprint's ImportResult, the same sections), and only what differs between the two copies (what the look changed,
+-- in the profile's own shape) is written into the profile: a value the look changed takes the look's latest, everything
+-- else stays as the profile has it. A list (a part's rules) the look changed is taken whole.
+local function ApplyLookChange(target, before, after)
+    local IsArray = PS.Json.IsArray
+    local keys = {}
+    for key in pairs(before) do keys[key] = true end
+    for key in pairs(after) do keys[key] = true end
+    for key in pairs(keys) do
+        local old, new = before[key], after[key]
+        if not Table.DeepEqual(old, new) then
+            local there = target[key]
+            if type(old) == "table" and type(new) == "table" and type(there) == "table" and not IsArray(old)
+                and not IsArray(new) and not IsArray(there) then
+                ApplyLookChange(there, old, new)
+            else
+                target[key] = Table.DeepCopy(new)
+            end
+        end
+    end
+end
+
+-- The two copies (look id as version from made it, and its latest, each imported into a copy of the working settings
+-- with selection's sections), or nil and the reason (no such look, or that version is not kept: then only the whole
+-- import, ProfilePresets.Import, can bring the profile up).
+function ProfilePresets.LookChange(id, from, selection)
+    from = tonumber(from)
+    if not ProfilePresets.Get(id) then return nil, "preset does not exist" end
+    local older = from and from < ProfilePresets.LOOK_VERSION and ProfilePresets.Snapshot(id, from)
+    if not older then return nil, "that version of the look is not kept" end
+    local latest, reason = ProfilePresets.Document(id)
+    if not latest then return nil, reason end
+    local chosen = { wholeTypes = true }
+    for key, value in pairs(type(selection) == "table" and selection or EVERY_SECTION) do chosen[key] = value end
+    local before, failure = PS.BlueprintImportResult(older, chosen)
+    if not before then return nil, failure end
+    local after
+    after, failure = PS.BlueprintImportResult(latest, chosen)
+    if not after then return nil, failure end
+    return before, after
+end
+
+-- What ProfilePresets.Update would leave the working settings as (the import review's preview): a copy. nil and the
+-- reason when it cannot.
+function ProfilePresets.UpdateResult(id, from, selection)
+    local before, after = ProfilePresets.LookChange(id, from, selection)
+    if not before then return nil, after end
+    local result = Table.DeepCopy(PS.GetSettings())
+    ApplyLookChange(result, before, after)
+    S.NormalizeSettings(result)
+    return result
+end
+
+-- The look's changes since version from into the working settings, unsaved like any import (Revert undoes it). true, or
+-- false and the reason.
+function ProfilePresets.Update(id, from, selection)
+    local db = PS.GetSettings and PS.GetSettings()
+    if not db then return false, "settings are not loaded" end
+    local before, after = ProfilePresets.LookChange(id, from, selection)
+    if not before then return false, after end
+    ApplyLookChange(db, before, after)
+    S.NormalizeSettings(db)
+    if PS.Designs and PS.Designs.Invalidate then PS.Designs.Invalidate() end
+    if PS.NamePolicy and PS.NamePolicy.Apply then PS.NamePolicy.Apply() end
+    if PS.Refresh then PS.Refresh() end
+    return true
 end

@@ -134,27 +134,51 @@ local refused = {}
 Cultivation._refused = refused
 Cultivation.REFUSED_WINDOW = 2
 
--- The game's error (UI_ERROR_MESSAGE's message): true when it refused the cast just aimed as too high level.
-function Cultivation.Refused(message)
+-- Where no ID names the herb (an instance hides every object's GUID and name: Maraudon, 2026-11-16), the refusal is
+-- kept on the plate it was aimed at (plate: its PlateSmith data, the interaction target's) -> your level then, until
+-- that plate shows something else (ForgetPlate). Other nodes of the herb cannot be told apart.
+local refusedPlates = setmetatable({}, { __mode = "k" })
+Cultivation._refusedPlates = refusedPlates
+
+-- The game's error (UI_ERROR_MESSAGE's message): true when it refused a Cultivation cast as too high level. The herb
+-- is the cast's aimed one (UNIT_SPELLCAST_SENT within REFUSED_WINDOW seconds) by its object ID, else plate (the
+-- interaction target's herb plate, from ObjectStatus): a cast at a herb no ID names keeps no aim.
+function Cultivation.Refused(message, plate)
     local text = rawget(_G, "SPELL_FAILED_HIGHLEVEL")
     if not (IsReadable(message) and type(message) == "string" and type(text) == "string" and message == text) then
         return false
     end
     local now = Now()
-    if not (pending and aimedAt and now and now - aimedAt <= Cultivation.REFUSED_WINDOW) then return false end
-    local kind, id = Secret.GUIDEntry(pending)
+    local aimed = aimedAt and now and now - aimedAt <= Cultivation.REFUSED_WINDOW
+    local kind, id = nil, nil
+    if aimed and pending then kind, id = Secret.GUIDEntry(pending) end
+    pending, aimedAt = nil, nil
     local level = Cultivation.Level()
-    pending = nil
-    if kind ~= "GameObject" or id == nil or not level then return false end
-    refused[id] = level
-    return true
+    if not level then return false end
+    if kind == "GameObject" and id ~= nil then
+        refused[id] = level
+        return true
+    end
+    if type(plate) == "table" then
+        refusedPlates[plate] = level
+        return true
+    end
+    return false
 end
 
--- Whether the game refused the herb guid (its object) at your level or higher: true, else nil.
-local function RefusedHere(guid)
-    if type(guid) ~= "string" then return nil end
-    local kind, id = Secret.GUIDEntry(guid)
-    local at = kind == "GameObject" and refused[id] or nil
+-- The plate stopped showing the herb it was refused on (released, or another unit).
+function Cultivation.ForgetPlate(plate)
+    if plate ~= nil then refusedPlates[plate] = nil end
+end
+
+-- Whether the game refused the herb guid (its object), or the one plate shows, at your level or higher: true, else nil.
+local function RefusedHere(guid, plate)
+    local at
+    if type(guid) == "string" then
+        local kind, id = Secret.GUIDEntry(guid)
+        at = kind == "GameObject" and refused[id] or nil
+    end
+    if not at and plate ~= nil then at = refusedPlates[plate] end
     local level = Cultivation.Level()
     if at and (level == nil or level <= at) then return true end
     return nil
@@ -255,33 +279,36 @@ local function TooLow(skill)
     return level < need
 end
 
--- object.cancultivate: herb (true, false, or nil when unknown) with guid (its readable GUID, or nil) and skill (its
--- Herbalism skill, or nil). true while you know Cultivation, it is ready, your level reaches the herb (LevelFor) and
--- you have not cultivated it; false when you don't know it, it is not a herb, your level is too low, you cultivated it
--- or the spell is cooling down; nil while any of that is unknown (an unknown skill does not stop it).
-function Cultivation.Can(herb, guid, skill)
+-- object.cancultivate: herb (true, false, or nil when unknown) with guid (its readable GUID, or nil), skill (its
+-- Herbalism skill, or nil) and plate (its PlateSmith data, for a refusal kept on it). true while you know Cultivation,
+-- it is ready, your level reaches the herb (LevelFor) and you have not cultivated it; false when you don't know it, it
+-- is not a herb, your level is too low, you cultivated it or the spell is cooling down; nil while any of that is
+-- unknown (an unknown skill does not stop it).
+function Cultivation.Can(herb, guid, skill, plate)
     local knows = Cultivation.Known()
     if knows == false or herb == false then return false end
     if knows == nil or herb == nil then return nil end
-    if TooLow(skill) == true or RefusedHere(guid) then return false end
+    if TooLow(skill) == true or RefusedHere(guid, plate) then return false end
     if Cultivation.Cultivated(guid) then return false end
     local remaining = Cultivation.Remaining()
     if remaining == nil then return nil end
     return remaining <= 0
 end
 
--- The Status text's part for a herb (herb true, skill: its Herbalism skill or nil) you can cultivate: its text and
--- colour key (ObjectStatus.COLOURS: "can" ready, "cannot" your level is too low, "plain" otherwise), or nil (not a
--- herb, you don't know it, or unknown).
-function Cultivation.Status(herb, guid, skill)
+-- The Status text's part for a herb (herb true, skill: its Herbalism skill or nil, plate: its PlateSmith data) you can
+-- cultivate: its text and colour key (ObjectStatus.COLOURS: "can" ready, "cannot" your level is too low, "plain"
+-- otherwise), or nil (not a herb, you don't know it, or unknown). A herb neither its GUID nor its skill names (in an
+-- instance) reads "Cultivate ready?" in plain: it may be above your level, which only trying it tells.
+function Cultivation.Status(herb, guid, skill, plate)
     if herb ~= true or Cultivation.Known() ~= true then return nil end
     if TooLow(skill) == true then
         return string.format(L["Cultivate at level %d"], Cultivation.LevelFor(skill)), "cannot"
     end
-    if RefusedHere(guid) then return L["Cultivate at a higher level"], "cannot" end
+    if RefusedHere(guid, plate) then return L["Cultivate at a higher level"], "cannot" end
     if Cultivation.Cultivated(guid) then return L["Cultivated"], "plain" end
     local remaining = Cultivation.Remaining()
     if remaining == nil then return nil end
+    if remaining <= 0 and guid == nil and skill == nil then return L["Cultivate ready?"], "plain" end
     if remaining <= 0 then return L["Cultivate ready"], "can" end
     return string.format(L["Cultivate in %dm"], math.ceil(remaining / 60)), "plain"
 end

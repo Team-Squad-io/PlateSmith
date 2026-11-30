@@ -93,7 +93,9 @@ local function WindowChoices()
 end
 
 -- What the controls show while there is no window (all deleted).
-local EMPTY = { mode = "tank", theme = "forge", rowHeight = 18, alpha = 1, dockMeter = 0, dockSide = "right",
+-- (layer: Geometry.DEFAULT_LAYER; Threat/Geometry.lua loads after this file.)
+local EMPTY = { mode = "tank", theme = "forge", rowHeight = 18, alpha = 1, layer = "medium", dockMeter = 0,
+    dockSide = "right",
     locked = false, shown = false, targetFirst = true, rescueLayout = "auto", rescueFilter = "everyone",
     rescueInRaids = true, rescueSound = false, rescueSoundKey = "raidWarning", rescueSoundGap = 3, rescueFlash = false,
     rescueCooldown = false }
@@ -113,6 +115,16 @@ local function Set(key)
         Options:Refresh()
         return ok
     end
+end
+
+-- A window's Layer (Geometry.LAYERS), lowest first.
+local LAYER_LABELS = { low = L["Low"], medium = L["Medium"], high = L["High"], top = L["Top"] }
+local function LayerChoices()
+    local choices = {}
+    for _, layer in ipairs(PS.ThreatGeometry.LAYER_ORDER) do
+        choices[#choices + 1] = { value = layer, label = LAYER_LABELS[layer] }
+    end
+    return choices
 end
 
 local function ThemeChoices()
@@ -473,6 +485,15 @@ local function BuildWindows(module)
     })
     Register(alpha)
     kit.Add(section, alphaRow)
+    local layerRow, layer = kit.DropdownRow(section, L["Layer"], {
+        name = WidgetName("threatWindows_layer", "Dropdown"), choices = LayerChoices, get = Get("layer"),
+        set = Set("layer"),
+    })
+    Register(layer)
+    kit.Add(section, layerRow)
+    kit.Add(section, kit.ControlHelp(section, L["What the window draws over. Medium: the game's panels (bags, map, "
+        .. "character sheet) open over it. High: over most of them. Top: over nearly everything, as windows from "
+        .. "before 1.4.3 do. Low: under your action bars too."]))
     local dockRow, dock = kit.DropdownRow(section, L["Follow damage meter"], {
         name = WidgetName("threatWindows_dock", "Dropdown"), choices = DockChoices, get = DockValue, set = SetDock,
     })

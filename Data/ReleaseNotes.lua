@@ -8,6 +8,43 @@ local _, PS = ...
 local L = PS.L
 
 PS.ReleaseNotes = {
+    ["1.4.3"] = {
+        sections = {
+            {
+                title = L["New"],
+                items = {
+                    L["Threat windows: a Layer, so bags and the map open over them."],
+                    L["Threat %: pick how it reads on a mob you hold (Studio › Threat)."],
+                    L["Interrupted casts say who interrupted them (Studio › Cast bar)."],
+                    L["Total RP 3 names on plates when TRP3 is installed (Studio › Name)."],
+                },
+            },
+            {
+                title = L["Changed"],
+                items = {
+                    L["Threat windows start on Medium; pick Top for the old placement."],
+                    L["Tanking: % shows how far ahead you are, not a flat 100%."],
+                    L["Losing threat warns once someone has 80% of yours."],
+                    L["Unfriendly mobs are orange, between hostile red and neutral yellow."],
+                },
+            },
+            {
+                title = L["Fixed"],
+                items = {
+                    L["Cultivate in instances: says ready? and marks a refused node."],
+                    L["Dead players' plates show 0 health, not their ghost's."],
+                    L["NPCs no longer take class colours: friendly green, neutral yellow."],
+                    L["Text stuck inside a bar stays inside it, cut short with \"...\"."],
+                    L["Blizzard look: Friendly NPCs match the tooltip (orange when unfriendly)."],
+                    L["Blizzard look: the level is coloured by difficulty, as Blizzard's."],
+                    L["Friendly players' names no longer turn green by mistake."],
+                    L["Off-tank colour shows in dungeons and raids too, not red."],
+                    L["No red flash on a mob you hold when it casts at someone else."],
+                    L["Updating to a look's latest keeps your own changes."],
+                },
+            },
+        },
+    },
     ["1.4.2"] = {
         sections = {
             {

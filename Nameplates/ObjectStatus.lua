@@ -217,16 +217,17 @@ function ObjectStatus.CanGather(id)
     return rank >= need.level
 end
 
--- object.cancultivate (Cultivation.Can) for object id, with its kind and readable GUID (nil: unknown).
-function ObjectStatus.CanCultivate(id, kind, guid)
+-- object.cancultivate (Cultivation.Can) for object id, with its kind, readable GUID (nil: unknown) and plate (its
+-- PlateSmith data, for a Cultivation refusal kept on it).
+function ObjectStatus.CanCultivate(id, kind, guid, plate)
     local need = ObjectStatus.Requirement(id)
-    return Cultivation.Can(ObjectStatus.IsHerb(id, kind), guid, need and need.level)
+    return Cultivation.Can(ObjectStatus.IsHerb(id, kind), guid, need and need.level, plate)
 end
 
 -- Whether you can use object id after all although its icon says Unable (Fade objects you can't use): your skill
 -- reaches it, or you can cultivate it.
-function ObjectStatus.Usable(id, kind, guid)
-    return ObjectStatus.CanGather(id) == true or ObjectStatus.CanCultivate(id, kind, guid) == true
+function ObjectStatus.Usable(id, kind, guid, plate)
+    return ObjectStatus.CanGather(id) == true or ObjectStatus.CanCultivate(id, kind, guid, plate) == true
 end
 
 -- The skill part's text and colour key.
@@ -258,11 +259,13 @@ end
 -- the data's "Herbalism 150"), red while the game's icon says you can't (unable: object.unable). A herb (kind: its
 -- Action icon's, guid: its readable GUID) adds Cultivation's state for a player who knows it ("Cultivate ready",
 -- "Cultivate in 23m", "Cultivated", "Cultivate at level 30") in its own colour.
-function ObjectStatus.Text(id, unable, kind, guid)
+-- plate: the herb's PlateSmith data, for a Cultivation refusal kept on it.
+function ObjectStatus.Text(id, unable, kind, guid, plate)
     local need = ObjectStatus.Requirement(id)
     local text, colour
     if need then text, colour = SkillText(need, unable) end
-    return WithCultivation(text, colour, Cultivation.Status(ObjectStatus.IsHerb(id, kind), guid, need and need.level))
+    return WithCultivation(text, colour,
+        Cultivation.Status(ObjectStatus.IsHerb(id, kind), guid, need and need.level, plate))
 end
 
 -- The hover tooltip's detail for object id: "Your Mining: 72" and what the colour means, or nil when either number is
@@ -434,7 +437,7 @@ PS._CreatePlateObjectStatus = function(context)
         local text, colour
         if Pass.wanted and data.object and PartShown(data) then
             local id = EntryID(data)
-            text, colour = ObjectStatus.Text(id, data.objectUnable, data.objectKind, id and data.entryGUID)
+            text, colour = ObjectStatus.Text(id, data.objectUnable, data.objectKind, id and data.entryGUID, data)
         end
         if text then
             if region.plateSmithStatus ~= text then
@@ -561,6 +564,7 @@ PS._CreatePlateObjectStatus = function(context)
     end
 
     function Pass.Release(data)
+        Cultivation.ForgetPlate(data)
         if data.statusText then data.statusText:Hide() end
     end
 
@@ -627,8 +631,11 @@ PS._CreatePlateObjectStatus = function(context)
             if Cultivation.Mine(unit, third) then Cultivation.ChannelUpdated() end
             return
         elseif event == "UI_ERROR_MESSAGE" then
-            -- message type, message: the game refused a Cultivation cast as too high level (Cultivation.Refused).
-            if Cultivation.Refused(second) then CultivationChanged(true) end
+            -- message type, message: the game refused a Cultivation cast as too high level (Cultivation.Refused); a
+            -- herb no ID names keeps it on its plate, the interaction target's.
+            local plate = PS.ActionIcon.SoftPlate()
+            if not (type(plate) == "table" and plate.unit and Herb(plate)) then plate = nil end
+            if Cultivation.Refused(second, plate) then CultivationChanged(true) end
             return
         elseif event == "PLAYER_LEVEL_UP" then
             -- The new level comes first; UnitLevel may still say the old one.

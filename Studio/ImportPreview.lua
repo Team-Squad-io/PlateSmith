@@ -620,7 +620,14 @@ function ImportPreview.Build(window)
     if not area then return end
     local look = window.lookUpdate
     if window.previewWhatsNew and look and look.older then return ImportPreview.BuildWhatsNew(window, look) end
-    local result, reason = PS.BlueprintImportResult(window.editBox:GetText() or "", window.previewSelection(window))
+    -- A look's update with the profile's version kept: only what the look changed (ProfilePresets.UpdateResult, as
+    -- Update selected applies it).
+    local result, reason
+    if look and look.older then
+        result, reason = PS.ProfilePresets.UpdateResult(look.id, look.from, window.previewSelection(window))
+    else
+        result, reason = PS.BlueprintImportResult(window.editBox:GetText() or "", window.previewSelection(window))
+    end
     if not result then
         if reason == "select at least one section" then
             return ImportPreview.Clear(window, L["Tick a section to see what importing it would change."])

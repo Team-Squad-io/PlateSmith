@@ -47,6 +47,15 @@ PS._CreateTemplateReaders = function(context)
     end
     Readers.ReadPercent = ReadPercent
 
+    -- A dead player: a corpse, or a released ghost, which the client still gives health (maintainer, 2026-11-20:
+    -- "they are dead with 0 but the plates show health"). Its health reads 0, as the client's own frames show it:
+    -- the health bar (Lifecycle's UpdateHealth), health parts (Values) and health tokens. Readable answers only;
+    -- unknown is not dead.
+    local function DeadPlayer(unit)
+        return Secret.ReadBoolean(UnitIsDeadOrGhost, unit) == true and Secret.ReadBoolean(UnitIsPlayer, unit) == true
+    end
+    Readers.DeadPlayer = DeadPlayer
+
     local ReadClassification = PS.ClassificationMark.Read
     local function ReadReaction(unit)
         local reaction = Call(UnitReaction, unit, "player")
@@ -75,10 +84,15 @@ PS._CreateTemplateReaders = function(context)
 
     -- reader(data, unit, read): read reads another token for the same plate and update.
     local TEMPLATE_READERS = {
-        ["health"] = function(_, unit) return Call(UnitHealth, unit) end,
+        ["health"] = function(_, unit)
+            if DeadPlayer(unit) then return 0 end
+            return Call(UnitHealth, unit)
+        end,
         ["health.max"] = function(_, unit) return Call(UnitHealthMax, unit) end,
         ["health.percent"] = function(_, unit, read)
-            return ReadPercent(UnitHealthPercent, unit, read("health"), read("health.max"), false)
+            -- A dead player's client percent is its ghost's health: worked out from health (0) instead.
+            return ReadPercent(not DeadPlayer(unit) and UnitHealthPercent or nil, unit, read("health"), read("health.max"),
+                false)
         end,
         ["health.missing"] = function(_, _, read)
             local current, maximum = read("health"), read("health.max")
@@ -274,7 +288,7 @@ PS._CreateTemplateReaders = function(context)
         ["object.cancultivate"] = function(data)
             if not data.object then return nil end
             local id = Readers.EntryID(data, true)
-            return PS.ObjectStatus.CanCultivate(id, data.objectKind, id and data.entryGUID)
+            return PS.ObjectStatus.CanCultivate(id, data.objectKind, id and data.entryGUID, data)
         end,
     }
 

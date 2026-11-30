@@ -121,9 +121,13 @@ for _, key in ipairs({ "namesOnlyCastText", "colourByThreat", "threatColourRole"
     "targetGlowColourMode", "targetGlowColour", "targetEdgeColourMode", "targetEdgeColour",
     "targetGlowSpread", "targetGlowOpacity", "targetGlowPulse", "targetGlowOffsetX", "targetGlowOffsetY",
     "targetGlowWrap", "targetGlowParts", "targetGlowEven", "targetGlowSpreadY", "targetGlowWidth", "targetGlowHeight",
-    "classificationIconSize", "objectPlates", "objectFadeUnable", "friendlyPvpColourOn", "interactRangeCue" }) do
+    "classificationIconSize", "objectPlates", "objectFadeUnable", "friendlyPvpColourOn", "interactRangeCue",
+    "threatHoldPercent" }) do
     NEW_SETTINGS[key] = S.defaults[key]
 end
+-- Who interrupted a cast and Total RP 3's names (1.4.3): a code from before them brings them off, as a saved profile's
+-- migration (37) does (as colourByThreat's).
+NEW_SETTINGS.castInterruptedBy, NEW_SETTINGS.roleplayNames = false, false
 NEW_SETTINGS.colourByThreat = false
 NEW_SETTINGS.targetOffKeepsEdge = true
 -- (The parts' Colour by threat and Grey when tagged: the Enemies' World value, written as settings.<key>.)
@@ -1022,7 +1026,7 @@ local function BuildCandidate(document)
         end
     end
     -- And a code from before 1.3.0 brings the extras on Blizzard's plates that it drew then (NEW_SETTINGS).
-    for _, key in ipairs({ "extrasThreat", "extrasTarget", "extrasLoose" }) do
+    for _, key in ipairs({ "extrasThreat", "extrasTarget", "extrasLoose", "castInterruptedBy", "roleplayNames" }) do
         if settings[key] == nil then candidate[key] = NEW_SETTINGS[key] end
     end
 
