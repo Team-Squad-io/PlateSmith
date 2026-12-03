@@ -2,6 +2,14 @@
 
 Each release lists what players will notice. CurseForge shows this file as the release notes.
 
+## 1.4.4
+
+### Fixed
+
+- **Friendly player names stay off in dungeons.** With Hide unstyled names on, PlateSmith hands the game's floating
+  names back to your own Names options in dungeons & raids, but it gave back what you had before you first turned
+  the option on, every time. Turning them off in the game's Names options in a dungeon now sticks for the next one.
+
 ## 1.4.3
 
 ### New

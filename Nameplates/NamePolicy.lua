@@ -28,7 +28,11 @@ local pendingNames, pendingValues, pendingGroups = {}, {}, {}
 -- addon's write): one turned on elsewhere takes that value as its original to put back and is hidden
 -- again. At most once per WATCH_INTERVAL, so an addon that insists is not fought every frame.
 local WATCH_ID, WATCH_INTERVAL = "names.watch", 2
-local watch = { hiding = false, reasserts = 0, last = nil, wroteAt = nil }
+-- givenBack: PlateSmith put the friendly names back (a dungeon or raid, or the option off) and has not hidden them
+-- since. What they hold when it next hides them is the player's newest choice (live 2026-12-02, CurseForge: names came
+-- back in every dungeon although the player had turned them off in the game's Names options there, since the record
+-- kept the value from before).
+local watch = { hiding = false, reasserts = 0, last = nil, wroteAt = nil, givenBack = false }
 
 local function Settings()
     return type(PS.GetSettings) == "function" and PS.GetSettings() or nil
@@ -726,6 +730,7 @@ function NamePolicy.Apply()
     if not settings.hideUnstyledFriendlyNames or restricted then
         SetWatching(false)
         RestoreFriendlyNames(false)
+        watch.givenBack = true
         ApplyClassColour(settings, restricted)
         return
     end
@@ -733,7 +738,16 @@ function NamePolicy.Apply()
     local restores = RestoreTable()
     local restore = type(restores.friendlyNames) == "table" and restores.friendlyNames or {}
     restores.friendlyNames = restore
+    -- Given back since PlateSmith last hid them: each one's value now (one whose write back is still queued aside) is
+    -- the original from now on, so the next dungeon gives back what the player chose last, not what they had before.
+    local adopt = watch.givenBack
+    watch.givenBack = false
     for _, name in ipairs(friendlyNameCVars) do
+        local value = adopt and pendingValues[name] == nil and NamePolicy.Read(name) or nil
+        if value ~= nil then
+            restore[name] = value
+            Forget(FRIENDLY_NAMES, name)
+        end
         if restore[name] == nil then restore[name] = OriginalFor(FRIENDLY_NAMES, name) end
         Changed(FRIENDLY_NAMES, name)
         NamePolicy.Write(name, "0", nil, FRIENDLY_NAMES)
@@ -783,6 +797,7 @@ end
 -- Apply puts them back again.
 function NamePolicy.RestoreAll(keep)
     SetWatching(false)
+    watch.givenBack = false
     local settings = Settings()
     RestoreFriendlyNames(not keep)
     UpgradeNamesOnlyRecord()
@@ -835,7 +850,7 @@ end
 function NamePolicy._Reset()
     changed, reported, checked = {}, {}, false
     mark.checked, mark.recovered, mark.cvar, mark.wrote, mark.original = false, nil, nil, nil, nil
-    watch.reasserts, watch.last, watch.wroteAt = 0, nil, nil
+    watch.reasserts, watch.last, watch.wroteAt, watch.givenBack = 0, nil, nil, false
 end
 
 if PS.Ticker then

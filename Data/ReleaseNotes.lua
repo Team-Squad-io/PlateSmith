@@ -8,6 +8,16 @@ local _, PS = ...
 local L = PS.L
 
 PS.ReleaseNotes = {
+    ["1.4.4"] = {
+        sections = {
+            {
+                title = L["Fixed"],
+                items = {
+                    L["Friendly names turned off in a dungeon stay off in the next one."],
+                },
+            },
+        },
+    },
     ["1.4.3"] = {
         sections = {
             {
